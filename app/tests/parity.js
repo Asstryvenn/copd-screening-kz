@@ -1,0 +1,25 @@
+// Проверка: расчёт в браузере (risk.js) совпадает с Python (sklearn). Печатает максимальное расхождение.
+const fs = require('fs');
+const path = require('path');
+const R = require('../web/risk.js');
+const model = JSON.parse(fs.readFileSync(path.join(__dirname, '../web/model.json'), 'utf8'));
+const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ml/models/parity_cases.json'), 'utf8'));
+let maxDiff = 0;
+for (const c of cases) {
+  const s = R.score(model, c.feats);
+  maxDiff = Math.max(maxDiff, Math.abs(s.probability - c.p));
+}
+// ответы анкеты -> признаки
+const a = { age: '60', sex: 'm', heightCm: '175', weightKg: '80', smoking: 'former', startAge: '18', quitAge: '50', cigsPerDay: '20' };
+const f = R.toFeatures(a);
+const out = {
+  maxDiff,
+  n: cases.length,
+  packYearsFormer: f.pack_years,
+  male: f.male,
+  bmi: Math.round(f.bmi * 10) / 10,
+  ageClamp: R.toFeatures({ ...a, age: '95' }).age,
+  neverSmoker: R.toFeatures({ ...a, smoking: 'never' }).pack_years,
+  zones: [0.01, 0.1, 0.5].map((p) => R.zone(model, p)),
+};
+console.log(JSON.stringify(out));

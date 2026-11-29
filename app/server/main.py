@@ -1,0 +1,120 @@
+"""Сервер Tynys: раздаёт приложение, анализирует запись кашля (в памяти, без сохранения звука)
+и, только с согласием человека, сохраняет анонимные ответы для исследования.
+
+Запуск из корня проекта:  ml/.venv/bin/uvicorn app.server.main:app --port 8000
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import audio
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / 'web'
+DATA_DIR = Path(os.environ.get('TYNYS_DATA_DIR', ROOT / 'data'))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DB_PATH = DATA_DIR / 'submissions.sqlite3'
+MAX_AUDIO_BYTES = 6 * 1024 * 1024
+
+app = FastAPI(title='Tynys', version='0.1.0', docs_url=None, redoc_url=None)
+
+
+def db() -> sqlite3.Connection:
+    con = sqlite3.connect(DB_PATH)
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS submissions (
+            id TEXT PRIMARY KEY, created_at TEXT, participant_code TEXT,
+            answers_json TEXT, risk_json TEXT, cough_json TEXT, model_version TEXT)"""
+    )
+    return con
+
+
+# ---------- защитные заголовки ----------
+@app.middleware('http')
+async def headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    resp.headers['X-Frame-Options'] = 'DENY'
+    resp.headers['Referrer-Policy'] = 'no-referrer'
+    resp.headers['Permissions-Policy'] = 'microphone=(self), camera=(), geolocation=()'
+    resp.headers['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
+    return resp
+
+
+@app.get('/api/health')
+def health():
+    return {'ok': True, 'detector': 'model' if audio.load_detector() else 'energy-heuristic', 'time': int(time.time())}
+
+
+@app.post('/api/cough/analyze')
+async def cough_analyze(request: Request):
+    """Принимает запись (WAV или другой формат при наличии ffmpeg), считает кашель, ничего не сохраняет."""
+    body = await request.body()
+    if not body:
+        raise HTTPException(400, 'Пустая запись')
+    if len(body) > MAX_AUDIO_BYTES:
+        raise HTTPException(413, 'Запись слишком большая')
+    try:
+        x = audio.decode_audio(body)
+        return audio.analyze(x)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------- сохранение для исследования (только с согласием) ----------
+CODE_RE = re.compile(r'^[A-Za-z0-9_-]{0,24}$')
+ALLOWED_ANSWERS = {'age', 'sex', 'heightCm', 'weightKg', 'smoking', 'startAge', 'cigsPerDay', 'quitAge', 'cough', 'phlegm', 'wheeze', 'dyspnea', 'asthma', 'dust', 'stove', 'bronchitis'}
+
+
+class Submission(BaseModel):
+    consent: bool
+    participant_code: Optional[str] = Field(default=None, max_length=24)
+    answers: Dict[str, Any]
+    risk: Dict[str, Any]
+    cough: Optional[Dict[str, Any]] = None
+    model_version: str = Field(max_length=40)
+
+
+@app.post('/api/submit')
+def submit(s: Submission):
+    if not s.consent:
+        raise HTTPException(400, 'Нужно согласие на сохранение данных')
+    if s.participant_code and not CODE_RE.match(s.participant_code):
+        raise HTTPException(400, 'Код участника: только буквы, цифры, - и _')
+    answers = {k: v for k, v in s.answers.items() if k in ALLOWED_ANSWERS}
+    for k, v in answers.items():
+        if isinstance(v, str) and len(v) > 40:
+            raise HTTPException(400, 'Слишком длинное значение в ответах')
+    rid = 'T-' + secrets.token_hex(3).upper()
+    risk = {k: s.risk.get(k) for k in ('probability', 'zone', 'features')}
+    cough = None
+    if s.cough:
+        cough = {k: s.cough.get(k) for k in ('n_coughs', 'duration_s', 'quality', 'features')}
+    con = db()
+    with con:
+        con.execute(
+            'INSERT INTO submissions VALUES (?,?,?,?,?,?,?)',
+            (rid, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), s.participant_code or None, json.dumps(answers, ensure_ascii=False), json.dumps(risk, ensure_ascii=False), json.dumps(cough, ensure_ascii=False), s.model_version),
+        )
+    con.close()
+    return {'id': rid}
+
+
+@app.exception_handler(Exception)
+async def unhandled(request: Request, exc: Exception):  # noqa: ARG001
+    return JSONResponse({'detail': 'Ошибка сервера'}, status_code=500)
+
+
+app.mount('/', StaticFiles(directory=str(WEB), html=True), name='web')
