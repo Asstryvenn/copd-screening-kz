@@ -325,6 +325,7 @@ def _result(ok, n, dur, quality, message, events, info, clipping=0.0, coughs=Non
         'quality': quality,
         'quality_label': label,
         'message': message,
-        'events': [{'t0': round(e.t0, 2), 't1': round(e.t1, 2), 'prob': None if e.prob is None else round(e.prob, 3)} for e in events],
+        # cough=True: событие засчитано как кашель (для подсветки на графике в приложении)
+        'events': [{'t0': round(e.t0, 2), 't1': round(e.t1, 2), 'prob': None if e.prob is None else round(e.prob, 3), 'cough': any(e is c for c in coughs)} for e in events[:100]],
         'summary': summary,
     }

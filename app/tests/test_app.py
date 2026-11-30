@@ -304,3 +304,21 @@ def test_database_has_no_audio_or_identity_columns():
     con.close()
     assert cols == ['id', 'created_at', 'participant_code', 'answers_json', 'risk_json', 'cough_json', 'model_version']
     assert 'Иван' not in blob and '+7700' not in blob and 'RIFF' not in blob
+
+
+def test_translations_complete_and_without_forbidden_words():
+    out = subprocess.run(['node', str(ROOT / 'app/tests/i18n_check.js')], capture_output=True, text=True, check=True).stdout
+    r = json.loads(out)
+    assert r == {'onlyRu': [], 'onlyKk': [], 'missing': [], 'sameText': [], 'forbidden': []}
+
+
+def test_submit_cough_after_browser_json_roundtrip():
+    # JSON.stringify в браузере пишет 0.0 как 0 и 8.0 как 8: подпись всё равно должна совпасть
+    j = client.post('/api/cough/analyze', content=wav_bytes(fake_coughs([1.0, 3.0, 5.5]))).json()
+    cough = json.loads(json.dumps(j['saved_summary']))
+    assert cough['features']['clipping'] == 0.0
+    cough['features']['clipping'] = 0
+    cough['duration_s'] = 8
+    assert j['saved_summary']['duration_s'] == 8.0
+    r = client.post('/api/submit', json={**PAYLOAD, 'cough': cough, 'cough_token': j['token']})
+    assert r.status_code == 200, r.text

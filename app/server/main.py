@@ -140,10 +140,11 @@ def health():
 # ---------- подпись результата анализа ----------
 def _cough_payload(j: Dict[str, Any]) -> Dict[str, Any]:
     s = j.get('summary') or {}
-    return {
+    raw = {
         'n_coughs': j['n_coughs'], 'duration_s': round(j['duration_s'], 2), 'quality': j['quality'],
         'features': {k: s.get(k) for k in ('mean_duration_s', 'mean_prob', 'snr_db', 'clipping', 'detector')},
     }
+    return CoughSummary.model_validate(raw).model_dump()  # тот же нормализованный вид, что и при проверке
 
 
 def _sign(payload: Dict[str, Any], issued: int) -> str:
@@ -227,12 +228,22 @@ class Answers(BaseModel):
         return self
 
 
+class CoughFeatures(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    mean_duration_s: Optional[float] = None
+    mean_prob: Optional[float] = None
+    snr_db: Optional[float] = None
+    clipping: Optional[float] = None
+    detector: Optional[Literal['model', 'energy-heuristic']] = None
+
+
 class CoughSummary(BaseModel):
+    # Типы строго заданы: браузер присылает 30 вместо 30.0, а подпись считается по нормализованному виду.
     model_config = ConfigDict(extra='forbid')
     n_coughs: int = Field(ge=0, le=100)
     duration_s: float = Field(ge=0, le=audio.MAX_SECONDS + 1)
     quality: Literal['good', 'noisy']
-    features: Dict[str, Any]
+    features: CoughFeatures
 
 
 class Submission(BaseModel):
