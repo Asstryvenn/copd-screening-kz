@@ -322,3 +322,9 @@ def test_submit_cough_after_browser_json_roundtrip():
     assert j['saved_summary']['duration_s'] == 8.0
     r = client.post('/api/submit', json={**PAYLOAD, 'cough': cough, 'cough_token': j['token']})
     assert r.status_code == 200, r.text
+
+
+def test_export_csv_works_on_empty_database(tmp_path):
+    env = {**os.environ, 'TYNYS_DATA_DIR': str(tmp_path)}
+    out = subprocess.run([os.sys.executable, '-m', 'app.server.export_csv'], cwd=ROOT, env=env, capture_output=True, text=True, check=True).stdout
+    assert out.startswith('id,created_at')
