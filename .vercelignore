@@ -1,0 +1,12 @@
+# В демо на Vercel нужны только app/ и requirements.txt
+ml/
+outreach/
+*.docx
+COPD_Research_RU.md
+PLAN_DO_6_DEKABRYA.md
+app/tests/
+app/data/
+**/__pycache__/
+*.pem
+*.key
+.env
