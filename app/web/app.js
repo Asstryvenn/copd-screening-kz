@@ -25,7 +25,14 @@
     saved: null,
     participantCode: '',
     agreed: false,
+    demo: false, // анкета заполнена тестовыми ответами вымышленного человека
+    testRecording: false, // результат записи получен из синтезированного звука, а не от человека
+    serverDemo: false, // сервер в демо-режиме: ничего не сохраняет (/api/health -> demo)
   };
+  // Вымышленный человек для демонстрации (не данные реального участника).
+  const DEMO_ANSWERS = { age: '58', sex: 'm', heightCm: '175', weightKg: '82', smoking: 'former', startAge: '18', cigsPerDay: '20', quitAge: '50',
+    cough: true, phlegm: false, wheeze: false, dyspnea: true, asthma: false, dust: '15', stove: false, bronchitis: false };
+  const isTest = () => state.demo || state.testRecording;
 
   // ---------- язык ----------
   const store = {
@@ -57,8 +64,8 @@
   // ---------- вспомогательные элементы формы ----------
   function radios(name, options, current, labelHtml, hint) {
     const id = `q-${name}`;
-    return `<div class="q" role="radiogroup" aria-labelledby="${id}"><div class="qtext" id="${id}">${labelHtml}</div>${hint ? `<div class="muted small">${hint}</div>` : ''}
-      <div class="choices">${options
+    return `<div class="q" role="radiogroup" aria-labelledby="${id}" data-q="${name}"><div class="qtext" id="${id}">${labelHtml}</div>${hint ? `<div class="muted small">${hint}</div>` : ''}
+      <div class="choices${options.length === 2 ? ' two' : ''}">${options
         .map(([v, l]) => `<label class="choice ${current === v ? 'sel' : ''}"><input type="radio" name="${name}" value="${esc(v)}" ${current === v ? 'checked' : ''}> <span>${l}</span></label>`)
         .join('')}</div></div>`;
   }
@@ -77,6 +84,8 @@
       r.addEventListener('change', () => {
         const name = r.name;
         state.answers[name] = BOOL_KEYS.includes(name) ? r.value === '1' : r.value;
+        const q = r.closest('.q');
+        if (q) q.removeAttribute('aria-invalid');
         root.querySelectorAll(`input[name="${name}"]`).forEach((x) => x.closest('.choice').classList.toggle('sel', x.checked));
         if (name === 'smoking') render(true);
       })
@@ -84,6 +93,7 @@
     root.querySelectorAll('input[type=number]').forEach((i) =>
       i.addEventListener('input', () => {
         state.answers[i.name] = i.value;
+        i.removeAttribute('aria-invalid');
       })
     );
   }
@@ -110,6 +120,10 @@
         </div>
         <label class="checkline"><input type="checkbox" id="agree" ${state.agreed ? 'checked' : ''}> <span>${t('agree')}</span></label>
         <button type="button" class="primary block" id="start" ${state.agreed ? '' : 'disabled'}>${t('start')}</button>
+        <div class="card stack demo-card">
+          <button type="button" class="block" id="demo">${t('demoStart')}</button>
+          <p class="muted small">${t('demoStartHint')}</p>
+        </div>
       </div>`;
     },
     about() {
@@ -166,6 +180,7 @@
           <div class="legend small" id="legend" hidden><span><i class="sw cough"></i>${t('legendCough')}</span><span><i class="sw other"></i>${t('legendOther')}</span></div>
           <p class="sr-only" id="wavedesc"></p>
         </div>
+        <div class="demo-rec"><button type="button" class="block" id="democough" ${offline ? 'disabled' : ''}>${t('demoCough')}</button><p class="muted small">${t('demoCoughHint')}</p></div>
         <div id="coughout" aria-live="polite"></div>
         ${errBox()}
         <div class="row nav"><button type="button" id="back">${t('back')}</button><button type="button" class="primary" id="next">${state.cough && state.cough.ok ? t('showResult') : t('skip')}</button></div>
@@ -177,7 +192,7 @@
       const r = state.result;
       const c = state.cough;
       const coughBlock = c && c.ok
-        ? `<div class="notice ok">${t('coughResultOk', c.n_coughs)}</div>`
+        ? `<div class="notice ok">${t('coughResultOk', c.n_coughs)}${state.testRecording ? ` ${t('testRecMark')}` : ''}</div>`
         : `<div class="notice">${t('coughSkipped')}</div>`;
       const emergency = `<div class="notice bad">${t('emergency')}</div>`;
       if (!r.applicable) {
@@ -222,9 +237,12 @@
   };
 
   function saveBox() {
+    if (state.saved === 'not-stored') return `<div class="notice ok" role="status">${t('savedDemo')}</div>`;
     if (state.saved) return `<div class="notice ok" role="status">${t('saved', esc(state.saved))}</div>`;
+    if (isTest()) return `<h2 class="h3">${t('saveTitle')}</h2><div class="notice demo">${t('demoNoSave')}</div>`;
     return `<h2 class="h3">${t('saveTitle')}</h2>
       <p class="muted small">${t('saveText')}</p>
+      ${state.serverDemo ? `<div class="notice demo small">${t('serverDemoNote')}</div>` : ''}
       <label class="checkline"><input type="checkbox" id="consent"> <span>${t('saveConsent')}</span></label>
       <label class="field">${t('pcode')}<span class="hint">${t('pcodeHint')}</span><input type="text" id="pcode" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9_\\-]*" value="${esc(state.participantCode)}"></label>
       ${errBox('saveerr')}
@@ -250,35 +268,63 @@
   }
 
   // ---------- проверки ----------
+  // Возвращает [текст ошибки, имя поля] или null.
   function validate(step) {
     const a = state.answers;
     if (step === 'about') {
       const age = num('age'), h = num('heightCm'), w = num('weightKg');
-      if (!(Number.isInteger(age) && age >= 18 && age <= 100)) return t('errAge');
-      if (!a.sex) return t('errSex');
-      if (!(h >= 120 && h <= 220)) return t('errHeight');
-      if (!(w >= 30 && w <= 250)) return t('errWeight');
+      if (!(Number.isInteger(age) && age >= 18 && age <= 100)) return [t('errAge'), 'age'];
+      if (!a.sex) return [t('errSex'), 'sex'];
+      if (!(h >= 120 && h <= 220)) return [t('errHeight'), 'heightCm'];
+      if (!(w >= 30 && w <= 250)) return [t('errWeight'), 'weightKg'];
     }
     if (step === 'smoking') {
-      if (!a.smoking) return t('errChoose');
+      if (!a.smoking) return [t('errChoose'), 'smoking'];
       if (a.smoking !== 'never') {
-        const age = num('age'), s = num('startAge'), c = num('cigsPerDay');
-        if (!(s >= 8 && s <= age)) return t('errStartAge');
-        if (!(c >= 1 && c <= 80)) return t('errCigs');
+        const age = num('age'), st = num('startAge'), c = num('cigsPerDay');
+        if (!(st >= 8 && st <= age)) return [t('errStartAge'), 'startAge'];
+        if (!(c >= 1 && c <= 80)) return [t('errCigs'), 'cigsPerDay'];
         if (a.smoking === 'former') {
           const q = num('quitAge');
-          if (!(q >= s && q <= age)) return t('errQuit');
+          if (!(q >= st && q <= age)) return [t('errQuit'), 'quitAge'];
         }
       }
     }
     if (step === 'breath') {
-      for (const k of ['cough', 'phlegm', 'wheeze', 'dyspnea', 'asthma']) if (a[k] === null) return t('errAll');
+      for (const k of ['cough', 'phlegm', 'wheeze', 'dyspnea', 'asthma']) if (a[k] === null) return [t('errAll'), k];
     }
     if (step === 'other') {
-      if (!a.dust) return t('errDust');
-      if (a.stove === null || a.bronchitis === null) return t('errAll');
+      if (!a.dust) return [t('errDust'), 'dust'];
+      for (const k of ['stove', 'bronchitis']) if (a[k] === null) return [t('errAll'), k];
     }
-    return '';
+    return null;
+  }
+  // Показывает ошибку, подсвечивает поле и переводит на него фокус (удобно на телефоне и для скринридера).
+  function showFieldError(msg, field) {
+    $('#err').textContent = msg;
+    const input = view.querySelector(`input[type=number][name="${field}"]`);
+    const group = view.querySelector(`.q[data-q="${field}"]`);
+    const el = input || group;
+    if (!el) return;
+    el.setAttribute('aria-invalid', 'true');
+    if (input) input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), 'err'].filter(Boolean).join(' '));
+    const focusEl = input || group.querySelector('input');
+    el.scrollIntoView({ block: 'center' });
+    if (focusEl) focusEl.focus({ preventScroll: true });
+  }
+
+  // Синтезированная «запись»: тихий шум и 4 коротких всплеска, похожих на кашель. Не голос человека.
+  function synthCough() {
+    const sr = 16000, n = sr * 8, x = new Float32Array(n);
+    let seed = 12345;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+    for (let i = 0; i < n; i++) x[i] = gauss() * 0.003;
+    for (const t0 of [1.0, 2.5, 4.0, 5.5]) {
+      const a = Math.floor(t0 * sr), len = Math.floor(0.3 * sr);
+      for (let i = 0; i < len; i++) x[a + i] += gauss() * 0.3 * Math.exp(-6 * i / len);
+    }
+    return x;
   }
 
   // ---------- запись звука ----------
@@ -299,6 +345,8 @@
     }
     const file = $('#file');
     if (file) file.disabled = rec.busy || rec.active;
+    const dc = $('#democough');
+    if (dc) dc.disabled = rec.busy || rec.active || navigator.onLine === false;
     const rs = $('#rec');
     if (rs) rs.setAttribute('aria-busy', rec.busy ? 'true' : 'false');
   }
@@ -404,6 +452,7 @@
     }
     const s16 = downsample(all, rec.rate, 16000);
     rec.samples = s16; // только в памяти, для графика; очищается при новой записи и «Пройти заново»
+    state.testRecording = false;
     await analyze(encodeWav(s16, 16000), 'audio/wav', t('recBusy'));
   }
   function cancelRec() {
@@ -520,6 +569,11 @@
     return j;
   }
 
+  function coughFoundHtml() {
+    const q = state.cough.quality === 'noisy' ? t('qualityNoisy') : t('qualityGood');
+    return `<div class="notice ok">${t('coughFound', state.cough.n_coughs, state.cough.duration_s, q)}${state.testRecording ? ` ${t('testRecMark')}` : ''}</div>`;
+  }
+
   async function analyze(body, type, busyText) {
     const mySeq = ++rec.seq;
     rec.busy = true;
@@ -536,11 +590,11 @@
     if (mySeq !== rec.seq || state.step !== 'cough') return; // ответ устарел: пользователь ушёл или начал новую запись
     rec.busy = false;
     state.cough = res && res.ok ? res : null;
+    if (!state.cough) state.testRecording = false;
     $('#recstate').textContent = state.cough ? t('recDone') : t('recFailed');
     showRecError(code);
     if (state.cough) {
-      const q = state.cough.quality === 'noisy' ? t('qualityNoisy') : t('qualityGood');
-      $('#coughout').innerHTML = `<div class="notice ok">${t('coughFound', state.cough.n_coughs, state.cough.duration_s, q)}</div>`;
+      $('#coughout').innerHTML = coughFoundHtml();
     } else {
       $('#coughout').innerHTML = '';
     }
@@ -559,7 +613,8 @@
   }
   function render(keepScroll) {
     const y = window.scrollY;
-    view.innerHTML = screens[state.step]();
+    const banner = state.demo && state.step !== 'intro' ? `<div class="notice demo demo-top" role="note">${t('demoBanner')}</div>` : '';
+    view.innerHTML = banner + screens[state.step]();
     setProgress();
     wire(view);
     bind();
@@ -574,7 +629,7 @@
       if (s !== 'cough') {
         const e = validate(s);
         if (e) {
-          $('#err').textContent = e;
+          showFieldError(e[0], e[1]);
           return;
         }
       }
@@ -588,6 +643,11 @@
       const agree = $('#agree'), start = $('#start');
       agree.onchange = () => { state.agreed = agree.checked; start.disabled = !agree.checked; };
       start.onclick = () => go('about');
+      $('#demo').onclick = () => {
+        state.demo = true;
+        state.answers = { ...freshAnswers(), ...DEMO_ANSWERS };
+        go('about');
+      };
     }
     if (s === 'cough') {
       $('#mic').onclick = () => (rec.active ? stopRec() : startRec());
@@ -597,11 +657,18 @@
         if (!f || rec.active || rec.busy) return;
         if (f.size > MAX_UPLOAD_BYTES) { showRecError('too_large'); return; }
         rec.samples = null;
+        state.testRecording = false;
         await analyze(await f.arrayBuffer(), f.type || 'application/octet-stream', t('recFile'));
       };
+      $('#democough').onclick = async () => {
+        if (rec.active || rec.busy) return;
+        const x = synthCough();
+        rec.samples = x;
+        state.testRecording = true;
+        await analyze(encodeWav(x, 16000), 'audio/wav', t('recDemo'));
+      };
       if (state.cough) {
-        const q = state.cough.quality === 'noisy' ? t('qualityNoisy') : t('qualityGood');
-        $('#coughout').innerHTML = `<div class="notice ok">${t('coughFound', state.cough.n_coughs, state.cough.duration_s, q)}</div>`;
+        $('#coughout').innerHTML = coughFoundHtml();
         $('#recstate').textContent = t('recDone');
         drawResult($('#wave'), rec.samples, state.cough);
       } else if (state.coughError) {
@@ -613,6 +680,7 @@
       $('#again').onclick = () => {
         state.cough = null; state.coughError = null; state.result = null; state.saved = null;
         state.answers = freshAnswers(); state.participantCode = ''; state.agreed = false;
+        state.demo = false; state.testRecording = false;
         rec.samples = null;
         go('intro');
       };
@@ -651,9 +719,10 @@
         answers: cleanAnswers(),
         cough: c ? c.saved_summary : null,
         cough_token: c ? c.token : null,
+        test: isTest(),
       };
       const j = await postJson('/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 20000);
-      state.saved = j.id;
+      state.saved = j.stored === false ? 'not-stored' : j.id;
       $('#savebox').innerHTML = saveBox();
     } catch (e) {
       const k = 's_' + ((e && e.code) || 'server_error');
@@ -682,6 +751,9 @@
       return;
     }
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    fetch('/api/health', { cache: 'no-store' }).then((r) => r.json()).then((h) => {
+      state.serverDemo = !!(h && h.demo);
+    }).catch(() => {});
     render();
   }
   window.__tynys = { state, go, rec }; // для проверки интерфейса

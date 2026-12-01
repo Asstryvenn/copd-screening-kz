@@ -37,8 +37,12 @@ from . import risk as risk_model
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
+# Демо-режим (TYNYS_DEMO=1 или запуск на Vercel): ответы проверяются, но в базу ничего не пишется.
+# Публичная демонстрация не должна собирать данные участников (и хранить их вне Казахстана).
+DEMO = os.environ.get('TYNYS_DEMO') == '1' or bool(os.environ.get('VERCEL'))
 DATA_DIR = Path(os.environ.get('TYNYS_DATA_DIR', ROOT / 'data'))
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+if not DEMO:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / 'submissions.sqlite3'
 MAX_AUDIO_BYTES = 6 * 1024 * 1024
 MAX_JSON_BYTES = 16 * 1024
@@ -137,7 +141,7 @@ async def headers(request: Request, call_next):
 @app.get('/api/health')
 def health():
     m = risk_model.load_model()
-    return {'ok': True, 'detector': 'model' if audio.load_detector() else 'energy-heuristic', 'model_version': m['version'], 'time': int(time.time())}
+    return {'ok': True, 'detector': 'model' if audio.load_detector() else 'energy-heuristic', 'model_version': m['version'], 'demo': DEMO, 'time': int(time.time())}
 
 
 # ---------- подпись результата анализа ----------
@@ -277,6 +281,8 @@ class Submission(BaseModel):
     answers: Answers
     cough: Optional[CoughSummary] = None
     cough_token: Optional[str] = Field(default=None, max_length=120)
+    # test=True: тестовые данные (вымышленные ответы или синтезированная запись). Проверяются, но не сохраняются.
+    test: StrictBool = False
     # Поля risk и model_version от клиента принимаются для совместимости, но не используются:
     # сервер считает риск сам.
 
@@ -303,15 +309,20 @@ async def submit(request: Request):
     cough = None
     if s.cough is not None:
         payload = s.cough.model_dump()
-        if not s.cough_token or not _verify(payload, s.cough_token):
+        # На демо-сервере (несколько экземпляров, у каждого свой ключ) подпись может не сойтись:
+        # там ничего не сохраняется, поэтому ошибку не показываем.
+        if (not s.cough_token or not _verify(payload, s.cough_token)) and not DEMO:
             raise err(400, 'cough_unverified', 'Результат записи кашля устарел или изменён. Запишите кашель ещё раз или сохраните без него.')
-        if not _consume_token(s.cough_token):
+        if not (DEMO or s.test) and not _consume_token(s.cough_token):
             raise err(409, 'cough_reused', 'Эта запись кашля уже сохранена. Запишите кашель ещё раз или сохраните без него.')
         cough = payload
     answers = s.answers.model_dump()
     model = risk_model.load_model()
     r = risk_model.assess(answers, model)
     risk = {'applicable': r['applicable'], 'reasons': r['reasons'], 'probability': r['probability'], 'zone': r['zone'], 'features': r['features']}
+    if DEMO or s.test:
+        # всё проверено так же, как при настоящем сохранении, но в базу ничего не пишется
+        return {'id': None, 'stored': False, 'demo': DEMO, 'test': s.test, 'zone': r['zone'], 'applicable': r['applicable']}
     rid = 'T-' + secrets.token_hex(4).upper()
     con = db()
     try:
@@ -324,7 +335,7 @@ async def submit(request: Request):
             )
     finally:
         con.close()
-    return {'id': rid, 'zone': r['zone'], 'applicable': r['applicable']}
+    return {'id': rid, 'stored': True, 'zone': r['zone'], 'applicable': r['applicable']}
 
 
 @app.exception_handler(Exception)

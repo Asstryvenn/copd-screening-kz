@@ -130,3 +130,14 @@ ul.plain li + li { margin-top: 6px; }
 details { border-top: 1px solid var(--line); padding-top: 12px; }
 summary { cursor: pointer; font-weight: 600; }
 .bignum { font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
+
+/* «Да/Нет» и пол: два варианта в одну строку, страница короче на телефоне */
+.choices.two { grid-template-columns: 1fr 1fr; }
+/* поле с ошибкой */
+input[aria-invalid=true] { border-color: var(--bad); }
+.q[aria-invalid=true] .choice { border-color: var(--bad); }
+/* демо и тестовые данные */
+.notice.demo { background: var(--brand-soft); color: var(--ink); border: 2px dashed var(--brand); }
+.demo-card { background: transparent; border-style: dashed; }
+.demo-rec p { margin-top: 6px; }
+.demo-top { margin-bottom: 16px; }

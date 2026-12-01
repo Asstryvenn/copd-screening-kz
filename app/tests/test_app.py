@@ -370,3 +370,36 @@ def test_too_high_sample_rate_is_rejected():
     buf = io.BytesIO()
     sf.write(buf, np.zeros(192000, dtype='float32'), 192000, format='FLAC')
     assert client.post('/api/cough/analyze', content=buf.getvalue()).status_code == 400
+
+
+def _count_rows():
+    con = main.db()
+    try:
+        return con.execute('SELECT COUNT(*) FROM submissions').fetchone()[0]
+    finally:
+        con.close()
+
+
+def test_test_data_is_validated_but_never_stored():
+    # тестовые ответы или синтезированная запись: сервер проверяет всё, но в базу ничего не пишет
+    before = _count_rows()
+    r = client.post('/api/submit', json={**PAYLOAD, 'test': True})
+    assert r.status_code == 200 and r.json()['stored'] is False and r.json()['id'] is None
+    assert client.post('/api/submit', json={**PAYLOAD, 'test': True, 'answers': {**ANSWERS, 'age': 5}}).status_code == 422
+    assert client.post('/api/submit', json={**PAYLOAD, 'test': 'yes'}).status_code == 422
+    assert _count_rows() == before
+    r = client.post('/api/submit', json=PAYLOAD)  # обычное сохранение по-прежнему работает
+    assert r.json()['stored'] is True and _count_rows() == before + 1
+
+
+def test_demo_server_stores_nothing(monkeypatch):
+    monkeypatch.setattr(main, 'DEMO', True)
+    assert client.get('/api/health').json()['demo'] is True
+    before = _count_rows()
+    j = client.post('/api/cough/analyze', content=wav_bytes(fake_coughs([1.0, 3.0, 5.5]))).json()
+    r = client.post('/api/submit', json={**PAYLOAD, 'cough': j['saved_summary'], 'cough_token': j['token']})
+    assert r.status_code == 200 and r.json()['stored'] is False and r.json()['demo'] is True
+    assert _count_rows() == before
+    # на демо-сервере подпись от другого экземпляра не мешает (сохранять всё равно нечего)
+    r = client.post('/api/submit', json={**PAYLOAD, 'cough': j['saved_summary'], 'cough_token': '1.0000000000000000.bad'})
+    assert r.status_code == 200 and r.json()['stored'] is False and _count_rows() == before
