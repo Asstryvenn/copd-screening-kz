@@ -22,34 +22,96 @@ MAX_SECONDS = 30
 
 
 # ---------- чтение ----------
+# Какие форматы принимаем. Формат определяем по первым байтам и передаём ffmpeg явно:
+# так ffmpeg не будет «угадывать» формат (например, плейлист со ссылками на чужие адреса или файлы).
+_FFMPEG_DEMUXER = {'ogg': 'ogg', 'webm': 'matroska', 'mp4': 'mov', 'mp3': 'mp3', 'amr': 'amr', 'wav': 'wav', 'flac': 'flac'}
+_SEEKABLE_ONLY = {'mp4'}  # mp4/m4a часто нельзя читать из потока: нужен временный файл
+MIN_SR, MAX_SR = 8000, 192000
+FFMPEG_TIMEOUT_S = 15
+
+
+def sniff_format(data: bytes):
+    """Формат записи по сигнатуре или None, если формат не поддерживаем."""
+    h = data[:16]
+    if h[:4] == b'RIFF' and h[8:12] == b'WAVE':
+        return 'wav'
+    if h[:4] == b'fLaC':
+        return 'flac'
+    if h[:4] == b'OggS':
+        return 'ogg'
+    if h[:4] == b'\x1a\x45\xdf\xa3':
+        return 'webm'
+    if h[4:8] == b'ftyp':
+        return 'mp4'
+    if h[:3] == b'ID3' or (len(h) > 1 and h[0] == 0xFF and (h[1] & 0xE0) == 0xE0):
+        return 'mp3'
+    if h[:6] == b'#!AMR\n':
+        return 'amr'
+    return None
+
+
+def _private_tmp_root():
+    """Временную папку берём в памяти (/dev/shm), если она есть, чтобы запись не попадала на диск."""
+    shm = '/dev/shm'
+    return shm if os.path.isdir(shm) and os.access(shm, os.W_OK) else None
+
+
+def _decode_ffmpeg(data: bytes, fmt: str) -> np.ndarray:
+    ff = shutil.which('ffmpeg')
+    if not ff:
+        raise ValueError('Не удалось прочитать запись. Для этого формата на сервере нужен ffmpeg.')
+    base = [ff, '-nostdin', '-hide_banner', '-loglevel', 'error', '-threads', '1']
+    out_args = ['-vn', '-ac', '1', '-ar', str(SR), '-t', str(MAX_SECONDS), '-f', 'f32le', 'pipe:1']
+    demux = ['-f', _FFMPEG_DEMUXER[fmt]]
+    try:
+        if fmt in _SEEKABLE_ONLY:
+            # Файл живёт только на время декодирования в личной папке (права 0700) и удаляется в любом случае.
+            with tempfile.TemporaryDirectory(prefix='tynys-', dir=_private_tmp_root()) as d:
+                src = os.path.join(d, 'in')
+                with open(src, 'wb') as f:
+                    f.write(data)
+                cmd = base + ['-protocol_whitelist', 'file'] + demux + ['-i', src] + out_args
+                r = subprocess.run(cmd, capture_output=True, timeout=FFMPEG_TIMEOUT_S, check=True)
+        else:
+            cmd = base + ['-protocol_whitelist', 'pipe'] + demux + ['-i', 'pipe:0'] + out_args
+            r = subprocess.run(cmd, input=data, capture_output=True, timeout=FFMPEG_TIMEOUT_S, check=True)
+    except (subprocess.SubprocessError, OSError) as e:
+        raise ValueError('Не удалось прочитать запись этого формата.') from e
+    x = np.frombuffer(r.stdout, dtype='<f4').astype(np.float32)
+    if not len(x):
+        raise ValueError('В записи нет звука.')
+    return x
+
+
 def decode_audio(data: bytes) -> np.ndarray:
-    """Байты записи -> моно float32 на 16 кГц. WAV читаем напрямую, остальное через ffmpeg, если он есть."""
+    """Байты записи -> моно float32 на 16 кГц, не длиннее MAX_SECONDS.
+
+    Всё происходит в памяти. Исключение: mp4/m4a через ffmpeg (временный файл в /dev/shm или
+    системной временной папке, удаляется сразу после декодирования). Звук нигде не сохраняется.
+    """
     import soundfile as sf
 
-    x = None
-    try:
-        x, sr = sf.read(io.BytesIO(data), dtype='float32', always_2d=True)
-        x = x.mean(axis=1)
-    except Exception:
-        ff = shutil.which('ffmpeg')
-        if not ff:
-            raise ValueError('Не удалось прочитать запись. Нужен WAV или установленный ffmpeg для других форматов.')
-        with tempfile.NamedTemporaryFile(suffix='.bin', delete=False) as f:
-            f.write(data)
-            src = f.name
-        dst = src + '.wav'
+    fmt = sniff_format(data)
+    if fmt is None:
+        raise ValueError('Формат записи не поддерживается. Подойдут WAV, OGG, WebM, MP4/M4A, MP3, FLAC.')
+    if fmt in ('wav', 'flac'):
         try:
-            subprocess.run([ff, '-y', '-loglevel', 'error', '-i', src, '-ac', '1', '-ar', str(SR), '-t', str(MAX_SECONDS), dst], check=True, timeout=60)
-            x, sr = sf.read(dst, dtype='float32')
-        except Exception as e:  # noqa: BLE001
-            raise ValueError('Не удалось прочитать запись этого формата.') from e
-        finally:
-            for p in (src, dst):
-                if os.path.exists(p):
-                    os.remove(p)
+            with sf.SoundFile(io.BytesIO(data)) as f:
+                sr = int(f.samplerate)
+                if not (MIN_SR <= sr <= MAX_SR) or not (1 <= f.channels <= 8):
+                    raise ValueError('Необычные параметры записи (частота или число каналов).')
+                # читаем не больше MAX_SECONDS: длинный файл не будет разбираться целиком
+                x = f.read(frames=min(f.frames, MAX_SECONDS * sr), dtype='float32', always_2d=True).mean(axis=1)
+        except ValueError:
+            raise
+        except Exception:  # noqa: BLE001  (например, WAV с необычным кодеком)
+            x, sr = _decode_ffmpeg(data, fmt), SR
+    else:
+        x, sr = _decode_ffmpeg(data, fmt), SR
+    x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
     if sr != SR:
         x = resample(x, sr, SR)
-    return x.astype(np.float32)
+    return np.clip(x, -1.0, 1.0).astype(np.float32)
 
 
 def resample(x: np.ndarray, sr: int, to: int) -> np.ndarray:
@@ -263,6 +325,7 @@ def _result(ok, n, dur, quality, message, events, info, clipping=0.0, coughs=Non
         'quality': quality,
         'quality_label': label,
         'message': message,
-        'events': [{'t0': round(e.t0, 2), 't1': round(e.t1, 2), 'prob': None if e.prob is None else round(e.prob, 3)} for e in events],
+        # cough=True: событие засчитано как кашель (для подсветки на графике в приложении)
+        'events': [{'t0': round(e.t0, 2), 't1': round(e.t1, 2), 'prob': None if e.prob is None else round(e.prob, 3), 'cough': any(e is c for c in coughs)} for e in events[:100]],
         'summary': summary,
     }

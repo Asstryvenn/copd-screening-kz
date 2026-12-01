@@ -10,3 +10,7 @@ app/data/
 *.sqlite3
 # локальные настройки
 .claude/settings.local.json
+# сертификаты и секреты для HTTPS-показа
+*.pem
+*.key
+.env
