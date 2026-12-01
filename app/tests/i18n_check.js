@@ -11,7 +11,7 @@ for (const z of ['Low', 'Medium', 'High']) ['zone' + z, 'zone' + z + 'Text', 'zo
 // коды ошибок записи и анализа (сервер: audio.py quality и detail.code) и ошибок сохранения
 ['mic_insecure', 'mic_denied', 'mic_none', 'mic_busy', 'mic_error', 'mic_lost', 'too_short', 'too_quiet', 'no_events', 'no_cough',
   'bad_audio', 'too_large', 'busy', 'rate_limited', 'timeout', 'network', 'server_error'].forEach((c) => used.add('e_' + c));
-['consent_required', 'bad_code', 'invalid', 'cough_unverified', 'too_large', 'rate_limited', 'network', 'server_error'].forEach((c) => used.add('s_' + c));
+['consent_required', 'bad_code', 'invalid', 'cough_unverified', 'cough_reused', 'too_large', 'rate_limited', 'network', 'server_error'].forEach((c) => used.add('s_' + c));
 console.log(JSON.stringify({
   onlyRu: ru.filter((k) => !kk.includes(k)),
   onlyKk: kk.filter((k) => !ru.includes(k)),

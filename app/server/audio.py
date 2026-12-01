@@ -26,7 +26,7 @@ MAX_SECONDS = 30
 # так ffmpeg не будет «угадывать» формат (например, плейлист со ссылками на чужие адреса или файлы).
 _FFMPEG_DEMUXER = {'ogg': 'ogg', 'webm': 'matroska', 'mp4': 'mov', 'mp3': 'mp3', 'amr': 'amr', 'wav': 'wav', 'flac': 'flac'}
 _SEEKABLE_ONLY = {'mp4'}  # mp4/m4a часто нельзя читать из потока: нужен временный файл
-MIN_SR, MAX_SR = 8000, 192000
+MIN_SR, MAX_SR = 8000, 96000  # телефоны пишут 44,1–48 кГц; выше не нужно и дорого
 FFMPEG_TIMEOUT_S = 15
 
 
@@ -100,8 +100,18 @@ def decode_audio(data: bytes) -> np.ndarray:
                 sr = int(f.samplerate)
                 if not (MIN_SR <= sr <= MAX_SR) or not (1 <= f.channels <= 8):
                     raise ValueError('Необычные параметры записи (частота или число каналов).')
-                # читаем не больше MAX_SECONDS: длинный файл не будет разбираться целиком
-                x = f.read(frames=min(f.frames, MAX_SECONDS * sr), dtype='float32', always_2d=True).mean(axis=1)
+                # Читаем не больше MAX_SECONDS и кусками по 1 с, сразу сводя каналы в моно.
+                # Так сжатый файл (FLAC из тишины весит десятки КБ) не раздувается в памяти
+                # до сотен МБ: в памяти только моно-сигнал не длиннее 30 с.
+                want = min(f.frames, MAX_SECONDS * sr) if f.frames > 0 else MAX_SECONDS * sr
+                parts, got = [], 0
+                while got < want:
+                    blk = f.read(frames=min(sr, want - got), dtype='float32', always_2d=True)
+                    if not len(blk):
+                        break
+                    parts.append(blk.mean(axis=1))
+                    got += len(blk)
+                x = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
         except ValueError:
             raise
         except Exception:  # noqa: BLE001  (например, WAV с необычным кодеком)

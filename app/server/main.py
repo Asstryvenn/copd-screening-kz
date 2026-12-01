@@ -1,5 +1,5 @@
 """Сервер Tynys: раздаёт приложение, анализирует запись кашля (в памяти, без сохранения звука)
-и, только с согласием человека, сохраняет анонимные ответы для исследования.
+и, только с согласием человека, сохраняет ответы для исследования (без имени, контактов и звука).
 
 Запуск из корня проекта:  ml/.venv/bin/uvicorn app.server.main:app --port 8000
 
@@ -80,6 +80,9 @@ def rate_limit(request: Request, kind: str) -> None:
         return
     key = (kind, request.client.host if request.client else '?')
     now = time.monotonic()
+    if len(_hits) > 10000:  # не даём словарю расти без конца от множества адресов
+        for k in [k for k, q in _hits.items() if not q or now - q[-1] > 60]:
+            del _hits[k]
     q = _hits[key]
     while q and now - q[0] > 60:
         q.popleft()
@@ -147,19 +150,37 @@ def _cough_payload(j: Dict[str, Any]) -> Dict[str, Any]:
     return CoughSummary.model_validate(raw).model_dump()  # тот же нормализованный вид, что и при проверке
 
 
-def _sign(payload: Dict[str, Any], issued: int) -> str:
-    msg = json.dumps({'p': payload, 't': issued}, sort_keys=True, separators=(',', ':')).encode()
-    return f'{issued}.' + hmac.new(_SECRET, msg, hashlib.sha256).hexdigest()
+def _sign(payload: Dict[str, Any], issued: int, nonce: Optional[str] = None) -> str:
+    """Подпись: время выдачи, случайная часть (у каждой записи своя, даже если сводки совпали) и HMAC."""
+    nonce = nonce or secrets.token_hex(8)
+    msg = json.dumps({'p': payload, 't': issued, 'n': nonce}, sort_keys=True, separators=(',', ':')).encode()
+    return f'{issued}.{nonce}.' + hmac.new(_SECRET, msg, hashlib.sha256).hexdigest()
+
+
+_used_tokens: Dict[str, float] = {}  # подпись -> когда использована (одна запись = одно сохранение)
+
+
+def _consume_token(token: str) -> bool:
+    """Отмечает подпись использованной. False, если её уже использовали (повторная отправка той же записи)."""
+    now = time.time()
+    if len(_used_tokens) > 10000:
+        for k in [k for k, ts in _used_tokens.items() if now - ts > COUGH_TOKEN_TTL_S]:
+            del _used_tokens[k]
+    if token in _used_tokens:
+        return False
+    _used_tokens[token] = now
+    return True
 
 
 def _verify(payload: Dict[str, Any], token: str) -> bool:
     try:
-        issued = int(token.split('.', 1)[0])
+        issued_s, nonce, _ = token.split('.')
+        issued = int(issued_s)
     except (ValueError, AttributeError):
         return False
-    if time.time() - issued > COUGH_TOKEN_TTL_S:
+    if not re.fullmatch(r'[0-9a-f]{16}', nonce) or not (0 <= time.time() - issued <= COUGH_TOKEN_TTL_S):
         return False
-    return hmac.compare_digest(_sign(payload, issued), token)
+    return hmac.compare_digest(_sign(payload, issued, nonce), token)
 
 
 @app.post('/api/cough/analyze')
@@ -191,10 +212,13 @@ async def cough_analyze(request: Request):
 
 # ---------- сохранение для исследования (только с согласием) ----------
 CODE_RE = re.compile(r'^[A-Za-z0-9_-]{1,24}$')
+LOOKS_LIKE_ID_RE = re.compile(r'^[0-9_-]{10,}$')
 
 
 class Answers(BaseModel):
     """Ответы анкеты. Лишние поля (например, имя или телефон) отбрасываются."""
+    # Строка "55" приводится к числу до сохранения (так присылала старая версия приложения);
+    # true/false, NaN, бесконечность и дробный возраст отклоняются.
     model_config = ConfigDict(extra='ignore')
     age: int = Field(ge=18, le=100)
     sex: Literal['m', 'f']
@@ -268,8 +292,9 @@ async def submit(request: Request):
     if not isinstance(data, dict) or data.get('consent') is not True:
         raise err(400, 'consent_required', 'Нужно согласие на сохранение данных')
     code = data.get('participant_code')
-    if code not in (None, '') and (not isinstance(code, str) or not CODE_RE.match(code)):
-        raise err(400, 'bad_code', 'Код участника: только латинские буквы, цифры, - и _ (до 24 знаков)')
+    # Длинный код из одних цифр похож на телефон или ИИН: такие коды не принимаем (минимум персональных данных).
+    if code not in (None, '') and (not isinstance(code, str) or not CODE_RE.match(code) or LOOKS_LIKE_ID_RE.match(code)):
+        raise err(400, 'bad_code', 'Код участника: только латинские буквы, цифры, - и _ (до 24 знаков), не телефон и не ИИН')
     try:
         s = Submission.model_validate(data)
     except ValidationError as e:
@@ -280,6 +305,8 @@ async def submit(request: Request):
         payload = s.cough.model_dump()
         if not s.cough_token or not _verify(payload, s.cough_token):
             raise err(400, 'cough_unverified', 'Результат записи кашля устарел или изменён. Запишите кашель ещё раз или сохраните без него.')
+        if not _consume_token(s.cough_token):
+            raise err(409, 'cough_reused', 'Эта запись кашля уже сохранена. Запишите кашель ещё раз или сохраните без него.')
         cough = payload
     answers = s.answers.model_dump()
     model = risk_model.load_model()

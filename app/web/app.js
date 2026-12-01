@@ -640,7 +640,7 @@
     const errEl = $('#saveerr'), btn = $('#save');
     errEl.textContent = '';
     const code = state.participantCode.trim();
-    if (code && !/^[A-Za-z0-9_-]{1,24}$/.test(code)) { errEl.textContent = t('saveFailed', t('s_bad_code')); return; }
+    if (code && (!/^[A-Za-z0-9_-]{1,24}$/.test(code) || /^[0-9_-]{10,}$/.test(code))) { errEl.textContent = t('saveFailed', t('s_bad_code')); return; }
     btn.disabled = true;
     btn.textContent = t('saving');
     try {

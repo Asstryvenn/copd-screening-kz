@@ -232,12 +232,17 @@ def test_submit_requires_consent_and_validates_code():
     assert client.post('/api/submit', json={k: v for k, v in PAYLOAD.items() if k != 'consent'}).status_code == 400
     assert client.post('/api/submit', json={**PAYLOAD, 'participant_code': 'bad code!'}).status_code == 400
     assert client.post('/api/submit', json={**PAYLOAD, 'participant_code': 'Ж' * 5}).status_code == 400
+    # похожие на телефон или ИИН коды не принимаем
+    for c in ('77011234567', '870101300123', '8-701-123-45-67'):
+        assert client.post('/api/submit', json={**PAYLOAD, 'participant_code': c}).status_code == 400, c
+    assert client.post('/api/submit', json={**PAYLOAD, 'participant_code': 'KZ-0042'}).status_code == 200
 
 
 @pytest.mark.parametrize('bad', [
     {'age': 'abc'}, {'age': 200}, {'age': 10}, {'age': 58.5}, {'sex': 'x'}, {'heightCm': 50}, {'weightKg': 1000},
     {'smoking': 'x' * 100}, {'cough': 'yes'}, {'dust': '99'}, {'startAge': 70}, {'cigsPerDay': 500},
     {'smoking': 'former', 'quitAge': None}, {'smoking': 'former', 'quitAge': 10}, {'stove': None},
+    {'age': True}, {'weightKg': False}, {'heightCm': 'NaN'}, {'weightKg': 'Infinity'}, {'age': [55]}, {'sex': None},
 ])
 def test_submit_rejects_bad_answers(bad):
     r = client.post('/api/submit', json={**PAYLOAD, 'answers': {**ANSWERS, **bad}})
@@ -328,3 +333,40 @@ def test_export_csv_works_on_empty_database(tmp_path):
     env = {**os.environ, 'TYNYS_DATA_DIR': str(tmp_path)}
     out = subprocess.run([os.sys.executable, '-m', 'app.server.export_csv'], cwd=ROOT, env=env, capture_output=True, text=True, check=True).stdout
     assert out.startswith('id,created_at')
+
+
+def test_cough_token_is_single_use():
+    # одна запись кашля = одно сохранение: повтор той же подписи не размножает данные
+    j = client.post('/api/cough/analyze', content=wav_bytes(fake_coughs([1.0, 3.0, 5.5]))).json()
+    body = {**PAYLOAD, 'cough': j['saved_summary'], 'cough_token': j['token']}
+    assert client.post('/api/submit', json=body).status_code == 200
+    r = client.post('/api/submit', json=body)
+    # две одинаковые записи в одну секунду получают разные подписи (в подписи случайная часть)
+    j2 = client.post('/api/cough/analyze', content=wav_bytes(fake_coughs([1.0, 3.0, 5.5]))).json()
+    assert j2['token'] != j['token']
+    assert r.status_code == 409 and r.json()['detail']['code'] == 'cough_reused'
+
+
+def test_compressed_multichannel_audio_does_not_blow_up_memory():
+    # FLAC из тишины: 8 каналов, 96 кГц, 30 с весит десятки КБ, а целиком в float32 занимает ~90 МБ
+    import tracemalloc
+    import soundfile as sf
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros((96000 * 30, 8), dtype='float32'), 96000, format='FLAC')
+    data = buf.getvalue()
+    assert len(data) < 200_000
+    tracemalloc.start()
+    x = audio.decode_audio(data)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(x) == 30 * SR
+    # раньше пик был ~99 МБ (все 8 каналов сразу), теперь моно 30 с на 96 кГц + пересчёт частоты (~52 МБ)
+    assert peak < 64 * 1024 * 1024, peak
+    assert client.post('/api/cough/analyze', content=data).json()['quality'] == 'too_quiet'
+
+
+def test_too_high_sample_rate_is_rejected():
+    import soundfile as sf
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(192000, dtype='float32'), 192000, format='FLAC')
+    assert client.post('/api/cough/analyze', content=buf.getvalue()).status_code == 400
