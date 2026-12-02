@@ -22,7 +22,7 @@ PLAN_IDS = ('free', 'plus', 'clinic')
 # rehab_nodes: сколько шагов пути упражнений открыто (None = все); ai_per_day: сообщений ИИ в день;
 # campaigns: сколько активных QR-осмотров может вести врач (None = без ограничений).
 DEFAULT_PLANS = {
-    'free': {'title': 'Бесплатно', 'price': '', 'ai_per_day': 5, 'rehab_nodes': 4, 'campaigns': 1, 'report': True},
+    'free': {'title': 'Бесплатно', 'price': '', 'ai_per_day': 5, 'rehab_nodes': 9, 'campaigns': 1, 'report': True},
     'plus': {'title': 'Tynys Plus', 'price': '', 'ai_per_day': 100, 'rehab_nodes': None, 'campaigns': 1, 'report': True},
     'clinic': {'title': 'Клиника', 'price': '', 'ai_per_day': 100, 'rehab_nodes': None, 'campaigns': None, 'report': True},
 }

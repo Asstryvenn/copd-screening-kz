@@ -73,6 +73,10 @@
         </div>
         <h1>Нужна ли вам проверка лёгких?</h1>
         <p class="lead">ХОБЛ часто не замечают: к кашлю и одышке привыкают. За 3 минуты оценим риск и подскажем, стоит ли сделать спирометрию.</p>
+        <div class="quick">
+          <button class="qbtn" id="qpharm">${ic('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><path d="M12 7v5M9.5 9.5h5"/>')}<span>Найти аптеку<small>Ближайшие к вам</small></span></button>
+          <button class="qbtn" id="qmeds">${ic('<path d="M10.5 3.5l-7 7a4.95 4.95 0 0 0 7 7l7-7a4.95 4.95 0 0 0-7-7z"/><path d="M7 7l7 7"/>')}<span>Лекарства<small>Поиск по симптому</small></span></button>
+        </div>
         <ul class="how how-list">
           <li>${ic('<path d="M9 4h6a2 2 0 0 1 2 2v14H7V6a2 2 0 0 1 2-2z"/><path d="M10 9h4M10 13h4"/>')}<span>Короткая анкета<small>Курение, кашель, одышка</small></span></li>
           <li>${ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>')}<span>Запись кашля<small>3–5 раз перед микрофоном</small></span></li>
@@ -214,7 +218,7 @@
 
   Object.assign(screens, TX.screens); // экраны из account.js, night.js, rehab.js
   const FLOW = ['about', 'smoking', 'breath', 'other', 'cough'];
-  const TAB_OF = { campaigns: 'profile', campaign: 'profile', night: 'night', rehab: 'rehab', exercise: 'rehab', lesson: 'rehab', reward: 'rehab', chat: 'chat', profile: 'profile', auth: 'profile', settings: 'profile', report: 'profile', onboard: 'profile', doctor: 'profile', referral: 'profile', ct: 'profile', admin: 'profile', plans: 'profile' };
+  const TAB_OF = { campaigns: 'profile', campaign: 'profile', night: 'night', rehab: 'rehab', exercise: 'rehab', lesson: 'rehab', reward: 'rehab', chat: 'chat', profile: 'profile', auth: 'profile', settings: 'profile', report: 'profile', onboard: 'profile', doctor: 'profile', referral: 'profile', ct: 'profile', admin: 'profile', plans: 'profile', streak: 'rehab', pharm: 'profile' };
 
   function saveBox() {
     if (state.saved) return `<div class="notice ok">Спасибо! Данные сохранены анонимно. Ваш номер записи: <b>${esc(state.saved)}</b>.</div>`;
@@ -497,6 +501,10 @@
       agree.onchange = () => (start.disabled = !agree.checked);
       start.onclick = () => go('about');
     }
+    if (s === 'intro') {
+      if ($('#qpharm')) $('#qpharm').onclick = () => TX.openPharm('near');
+      if ($('#qmeds')) $('#qmeds').onclick = () => TX.openPharm('meds');
+    }
     if (s === 'cough') {
       $('#mic').onclick = () => (rec.active ? stopRec() : startRec());
       $('#file').onchange = async (e) => {
@@ -576,7 +584,9 @@
     $('#gear').onclick = () => { if (!rec.active) go('settings'); };
     TX.syncNight && TX.syncNight();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-    render();
+    // переход из уведомления: /#rehab, /#streak
+    const h = location.hash.slice(1);
+    if (!state.screen && ['rehab', 'streak'].includes(h)) { history.replaceState(null, '', '/'); go(h); } else render();
     if (TX.hideSplash) TX.hideSplash();
   }
   window.__tynys = { state, go }; // для проверки интерфейса

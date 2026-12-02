@@ -670,7 +670,10 @@ def rehab_stats(today: Optional[str] = Query(default=None), user: dict = Depends
         con.close()
     per_day: dict[str, int] = {}
     active: set[str] = set()
+    done: set[str] = set()  # пройденные шаги пути (прогресс как в Duolingo: следующий открывается после предыдущего)
     for r in rows:
+        if r['item_id'] != 'feeling':
+            done.add(r['item_id'])
         per_day[r['day']] = per_day.get(r['day'], 0) + _xp(prog, r['item_id'], r['value'])
         if r['item_id'] != 'feeling':
             active.add(r['day'])
@@ -681,10 +684,16 @@ def rehab_stats(today: Optional[str] = Query(default=None), user: dict = Depends
     while d.isoformat() in active:
         streak += 1
         d -= timedelta(days=1)
+    best, run, prev = 0, 0, None  # рекорд серии
+    for day in sorted(active):
+        dd = datetime.strptime(day, '%Y-%m-%d').date()
+        run = run + 1 if prev is not None and (dd - prev).days == 1 else 1
+        best, prev = max(best, run), dd
     lvl = prog['level_xp']
     return {
+        'best_streak': max(best, streak), 'active_today': today.isoformat() in active,
         'xp_total': total, 'level': total // lvl + 1, 'xp_in_level': total % lvl, 'level_xp': lvl,
-        'daily_goal': prog['daily_goal_xp'], 'streak': streak,
+        'daily_goal': prog['daily_goal_xp'], 'streak': streak, 'done': sorted(done),
         'today_xp': per_day.get(today.isoformat(), 0),
         'days': [{'day': (today - timedelta(days=i)).isoformat(), 'xp': per_day.get((today - timedelta(days=i)).isoformat(), 0)} for i in range(6, -1, -1)],
     }

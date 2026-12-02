@@ -245,20 +245,53 @@
   TX.screens.profile = () => {
     const u = TX.user;
     if (!u) return `<div class="stack"><h2>Профиль</h2>${TX.lockCard('Войдите, чтобы хранить ночные замеры и дневник упражнений на любом устройстве.', 'profile')}
-      <div class="card flat small muted">Проверку риска можно проходить и без аккаунта: ответы остаются только в вашем браузере.</div></div>`;
+      <div class="card flat small muted">Проверку риска можно проходить и без аккаунта: ответы остаются только в вашем браузере.</div>
+      <button class="block" id="gopharm">Аптеки и лекарства</button></div>`;
     const lc = u.last_check;
-    return `<div class="stack"><h2>Профиль</h2>
-      <div class="card stack"><div class="profhead">${TX.avatarSvg(u.profile && u.profile.avatar)}<div><div class="bigline">${esc((u.profile && u.profile.full_name) || u.email)}</div><div class="muted small">${u.role === 'doctor' ? 'Врач, подтверждён кодом клиники' : 'Пациент'}${u.profile && u.profile.age ? ' · ' + u.profile.age + ' ' + TX.plural(u.profile.age, 'год', 'года', 'лет') : ''}</div><div class="muted small">${esc(u.email)}</div></div></div><button class="block" id="editprof">Изменить имя и аватарку</button>${u.role === 'doctor' || u.is_admin ? '<button class="block" id="godoctor">Кабинет врача: направление, QR-осмотры, просмотр КТ</button>' : ''}<button class="block planbtn" id="goplans"><span>Подписка</span><b>${esc(u.plan ? u.plan.limits.title : 'Бесплатно')}</b></button>${u.is_admin ? '<button class="block primary" id="goadmin">Админ-панель</button>' : ''}<button class="linkbtn" id="goonboard">Что умеет приложение</button></div>
-      <div class="card stack"><h3>Последняя проверка</h3>
-        ${lc ? `<div class="verdict-mini ${esc(lc.zone)}"><b>${esc(TX.ZONE[lc.zone] || '')}</b><span>${TX.fmtDate(lc.at)}</span></div>` : '<p class="muted">Пока нет. Пройдите проверку, и результат сохранится здесь.</p>'}
-        <button class="block" id="gocheck">${lc ? 'Пройти заново' : 'Пройти проверку'}</button></div>
-      <div class="card stack"><h3>Ночные замеры</h3><p class="muted">Записано ночей: <b>${u.nights}</b></p><button class="block" id="gonight">Открыть ночной замер</button></div>
-      <details><summary>Какие данные хранятся</summary><div class="stack small" style="margin-top:12px">
-        <p>Email, итоги каждой ночи (сколько кашлей в каждый час записи) и отметки упражнений.</p>
-        <p><b>Звук не сохраняется.</b> Ночью он режется на фрагменты по 30 секунд, каждый разбирается и сразу удаляется.</p>
-        <p>Все данные можно удалить одной кнопкой ниже.</p></div></details>
-      <button class="block" id="logout">Выйти</button>
-      <button class="block danger" id="delacc">Удалить аккаунт и все данные</button>
+    const P = u.profile || {};
+    const ico = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const row = (id, icon, label, val, cls = '') => `<button class="mrow ${cls}" id="${id}"><span class="mico">${ico(icon)}</span><span class="mlabel">${label}</span>${val ? `<span class="mval">${val}</span>` : ''}<span class="mchev">${ico('<path d="M9 6l6 6-6 6"/>')}</span></button>`;
+    const planTitle = esc(u.plan ? u.plan.limits.title : 'Бесплатно');
+    const meta = [u.role === 'doctor' ? 'Врач' : 'Пациент', P.age ? P.age + ' ' + TX.plural(P.age, 'год', 'года', 'лет') : ''].filter(Boolean).join(' · ');
+    return `<div class="stack profile">
+      <div class="phero">
+        <button class="pav" id="editav" aria-label="Изменить аватарку">${TX.avatarSvg(P.avatar)}<span class="pavedit">${ico('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')}</span></button>
+        <h2>${esc(P.full_name || u.email.split('@')[0])}</h2>
+        <p class="muted">${meta}</p>
+        <p class="muted small">${esc(u.email)}</p>
+        ${u.plan && u.plan.id && u.plan.id !== 'free' ? `<span class="planbadge-sm">${planTitle}</span>` : ''}
+      </div>
+      <div class="pstats" id="pstats">
+        <div><b id="ps-level">–</b><span>уровень</span></div>
+        <div><b id="ps-streak">–</b><span>дней подряд</span></div>
+        <div><b>${u.nights}</b><span>ночей записано</span></div>
+      </div>
+      <div class="card pcheck">${lc
+        ? `<div class="pchk-top"><span class="muted small">Последняя проверка · ${TX.fmtDate(lc.at)}</span><span class="zone-dot ${esc(lc.zone)}">${esc(TX.ZONE[lc.zone] || '')}</span></div>`
+        : '<div class="pchk-top"><span class="muted small">Проверок пока нет</span></div><p>Пройдите проверку риска: около 3 минут.</p>'}
+        <button class="${lc ? '' : 'primary'} block" id="gocheck">${lc ? 'Пройти заново' : 'Пройти проверку'}</button></div>
+      <div class="mgroup">
+        ${row('goplans', '<path d="M12 3l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.2 6.8 19l1-5.8-4.2-4.1 5.8-.8z"/>', 'Подписка', planTitle)}
+        ${row('gostreak2', '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 2 2-.5-3 .5-5 1-8z"/>', 'Серия и напоминания', '')}
+        ${row('gopharm', '<path d="M10.5 3.5l-7 7a4.95 4.95 0 0 0 7 7l7-7a4.95 4.95 0 0 0-7-7z"/><path d="M7 7l7 7"/>', 'Аптеки и лекарства', '')}
+        ${row('gonight', '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>', 'Ночные замеры', String(u.nights))}
+        ${row('editprof', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>', 'Имя, аватарка, язык и тема', '')}
+      </div>
+      ${u.role === 'doctor' || u.is_admin ? `<div class="mgroup">
+        ${row('godoctor', '<path d="M6 3v6a6 6 0 0 0 12 0V3"/><path d="M12 15v2a4 4 0 0 0 8 0v-3"/><circle cx="20" cy="12" r="2"/>', 'Кабинет врача', 'QR · КТ')}
+        ${u.is_admin ? row('goadmin', '<path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/>', 'Админ-панель', '', 'accent') : ''}
+      </div>` : ''}
+      <div class="mgroup">
+        ${row('goonboard', '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>', 'Что умеет приложение', '')}
+        <details class="mdetails"><summary><span class="mico">${ico('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')}</span><span class="mlabel">Какие данные хранятся</span></summary><div class="stack small">
+          <p>Email, итоги каждой ночи (сколько кашлей в каждый час записи) и отметки упражнений.</p>
+          <p><b>Звук не сохраняется.</b> Ночью он режется на фрагменты по 30 секунд, каждый разбирается и сразу удаляется.</p>
+          <p>Все данные можно удалить одной кнопкой ниже.</p></div></details>
+      </div>
+      <div class="mgroup">
+        ${row('logout', '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>', 'Выйти', '')}
+        ${row('delacc', '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>', 'Удалить аккаунт и все данные', '', 'danger')}
+      </div>
       <div class="err" id="proferr"></div></div>`;
   };
   TX.binders.profile = () => {
@@ -266,6 +299,14 @@
     const q = (s) => $(s);
     if (q('#gocheck')) q('#gocheck').onclick = () => { TX.state.result = null; TX.go('intro'); };
     if (q('#editprof')) q('#editprof').onclick = () => TX.go('settings');
+    if (q('#editav')) q('#editav').onclick = () => TX.go('settings');
+    if (q('#gostreak2')) q('#gostreak2').onclick = () => TX.go('streak');
+    if (q('#gopharm')) q('#gopharm').onclick = () => TX.openPharm('near');
+    if (TX.user && q('#pstats')) TX.api('/api/rehab/stats?today=' + TX.dayKey()).then((st) => {
+      const l = $('#ps-level'), k = $('#ps-streak');
+      if (l) l.textContent = st.level;
+      if (k) k.textContent = st.streak;
+    }).catch(() => {});
     if (q('#goplans')) q('#goplans').onclick = () => TX.go('plans');
     if (q('#goadmin')) q('#goadmin').onclick = () => TX.go('admin');
     if (q('#godoctor')) q('#godoctor').onclick = () => TX.go('doctor');

@@ -31,7 +31,7 @@ if _ENV.exists() and not os.environ.get('TYNYS_NO_ENV_FILE'):
             _k, _v = _line.split('=', 1)
             os.environ.setdefault(_k.strip(), _v.strip())
 
-from . import accounts, admin, audio, billing, chat, screening  # noqa: E402
+from . import accounts, admin, audio, billing, chat, notify, places, screening  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
@@ -60,8 +60,8 @@ async def headers(request: Request, call_next):
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['X-Frame-Options'] = 'DENY'
     resp.headers['Referrer-Policy'] = 'no-referrer'
-    resp.headers['Permissions-Policy'] = 'microphone=(self), camera=(), geolocation=()'
-    resp.headers['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
+    resp.headers['Permissions-Policy'] = 'microphone=(self), camera=(), geolocation=(self)'
+    resp.headers['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
     return resp
 
 
@@ -150,4 +150,14 @@ app.include_router(chat.router)
 app.include_router(screening.router)
 app.include_router(admin.router)
 app.include_router(billing.router)
+app.include_router(notify.router)
+app.include_router(places.router)
+
+
+@app.on_event('startup')
+async def _start_reminders():
+    # ежедневные напоминания о серии; в тестах выключены
+    if not os.environ.get('TYNYS_NO_SCHEDULER'):
+        import asyncio
+        asyncio.get_running_loop().create_task(notify.scheduler())
 app.mount('/', StaticFiles(directory=str(WEB), html=True), name='web')

@@ -103,6 +103,10 @@ def test_starting_new_night_closes_old_one():
 def test_rehab_program_and_log():
     prog = client.get('/api/rehab/program').json()
     assert prog['status'] == 'draft' and len(prog['items']) >= 2
+    # путь как в Duolingo: больше 100 заданий по разделам, каждый шаг существует
+    ids = {i['id'] for i in prog['items']} | {l['id'] for l in prog['lessons']}
+    assert len(prog['path']) >= 100 and len(set(prog['path'])) == len(prog['path']) and set(prog['path']) <= ids
+    assert sum(len(u['steps']) for u in prog['units']) == len(prog['path'])
     _, r = new_user()
     h = auth(r.json()['token'])
     from datetime import datetime, timezone
@@ -286,12 +290,13 @@ def test_plans_limits_and_requests(monkeypatch):
     tok = r.json()['token']
     h = auth(tok)
     me = client.get('/api/me', headers=h).json()
-    assert me['plan']['id'] == 'free' and me['plan']['limits']['rehab_nodes'] == 4
+    assert me['plan']['id'] == 'free' and me['plan']['limits']['rehab_nodes'] == 9
     from datetime import date
     today = date.today().isoformat()
-    # пятый шаг пути закрыт на бесплатном тарифе, первый открыт
-    assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'pursed_lip', 'value': 1}).status_code == 200
-    assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'l_smoke', 'value': 1}).status_code == 402
+    # первый раздел пути (9 шагов) открыт на бесплатном тарифе, второй закрыт
+    assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'u01_01', 'value': 1}).status_code == 200
+    assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'u02_01', 'value': 1}).status_code == 402
+    assert client.get('/api/rehab/stats', headers=h).json()['done'] == ['u01_01']
     # заявка, админ включает Plus, шаг открывается
     assert client.post('/api/me/plan-request', headers=h, json={'plan': 'plus'}).status_code == 200
     reqs = client.get('/api/admin/plan-requests', headers=hb).json()['requests']
@@ -301,7 +306,7 @@ def test_plans_limits_and_requests(monkeypatch):
     assert client.get('/api/admin/plan-requests', headers=h).status_code == 403
     assert client.post(f'/api/admin/users/{uid}/plan', headers=hb, json={'plan': 'plus', 'days': 30}).status_code == 200
     if client.get('/api/me', headers=h).json()['plan']['id'] == 'plus':
-        assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'l_smoke', 'value': 1}).status_code == 200
+        assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'u02_01', 'value': 1}).status_code == 200
     # лимит ИИ в день
     from app.server import billing
     monkeypatch.setattr(billing, 'limits', lambda uid: {'ai_per_day': 1})
@@ -312,3 +317,35 @@ def test_plans_limits_and_requests(monkeypatch):
     assert client.put('/api/admin/plans', headers=hb, json={'plans': {'free': {'ai_per_day': None}}}).status_code == 400
     assert client.put('/api/admin/plans', headers=hb, json={'plans': {'plus': {'price': '1990 тг/мес'}}}).json()['plans']['plus']['price'] == '1990 тг/мес'
     client.put('/api/admin/plans', headers=hb, json={'plans': {'plus': {'price': ''}}})
+
+
+def test_streak_and_reminders():
+    from datetime import date, datetime, timezone
+    from app.server import notify
+    _, r = new_user()
+    h = auth(r.json()['token'])
+    today = date.today().isoformat()
+    st = client.get(f'/api/rehab/stats?today={today}', headers=h).json()
+    assert st['streak'] == 0 and st['active_today'] is False and st['best_streak'] == 0
+    assert client.get('/api/push/key').json()['key']
+    assert client.get('/api/me/reminder', headers=h).json()['remind'] is None
+    bad = {'subscription': {'endpoint': 'http://evil'}, 'remind': '20:00'}
+    assert client.post('/api/push/subscribe', headers=h, json=bad).status_code == 400
+    sub = {'endpoint': 'https://push.example.com/' + secrets.token_hex(4), 'keys': {'p256dh': 'x', 'auth': 'y'}}
+    assert client.post('/api/push/subscribe', headers=h, json={'subscription': sub, 'remind': '25:00'}).status_code == 422
+    assert client.post('/api/push/subscribe', headers=h, json={'subscription': sub, 'remind': '20:00', 'tz_min': 300}).status_code == 200
+    assert client.get('/api/me/reminder', headers=h).json()['remind'] == '20:00'
+    sent = []
+    # 15:05 UTC = 20:05 в Казахстане: напоминание уходит один раз в день
+    now = datetime.now(timezone.utc).replace(hour=15, minute=5)
+    notify.run_due(now, sender=lambda s, p: sent.append(p) or 201)
+    notify.run_due(now, sender=lambda s, p: sent.append(p) or 201)
+    mine = [p for p in sent if p['tag'] == 'tynys-streak']
+    assert len(mine) >= 1 and 'серию' in mine[-1]['body'].lower()
+    # мёртвая подписка удаляется
+    con = notify._db()
+    with con:
+        con.execute('UPDATE push_subs SET last_sent_day = NULL WHERE endpoint = ?', (sub['endpoint'],))
+    con.close()
+    notify.run_due(now, sender=lambda s, p: 410)
+    assert client.get('/api/me/reminder', headers=h).json()['remind'] is None
