@@ -4,8 +4,8 @@
   "description": "Оценка риска хронической болезни лёгких по анкете и записи кашля. Это не диагноз.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f7f7",
-  "theme_color": "#0f6b6b",
+  "background_color": "#e9f2f6",
+  "theme_color": "#0a2c40",
   "lang": "ru",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

@@ -25,8 +25,8 @@
   // ---------- вспомогательные элементы формы ----------
   function yesNo(name, text, hint) {
     const v = state.answers[name];
-    return `<div class="q" data-q="${name}"><div style="font-weight:600">${text}</div>${hint ? `<div class="muted small">${hint}</div>` : ''}
-      <div class="choices" role="radiogroup">
+    return `<div class="q" data-q="${name}"><div class="qt">${text}</div>${hint ? `<div class="muted small">${hint}</div>` : ''}
+      <div class="seg" role="radiogroup">
         <label class="choice ${v === true ? 'sel' : ''}"><input type="radio" name="${name}" value="1" ${v === true ? 'checked' : ''}> Да</label>
         <label class="choice ${v === false ? 'sel' : ''}"><input type="radio" name="${name}" value="0" ${v === false ? 'checked' : ''}> Нет</label>
       </div></div>`;
@@ -54,29 +54,41 @@
     );
   }
   const num = (k) => Number(state.answers[k]);
+  const ICON_BACK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+  const backBtn = `<button class="iconbtn" id="back" aria-label="Назад">${ICON_BACK}</button>`;
   const nav = (back, nextLabel = 'Далее', nextId = 'next') =>
-    `<div class="row" style="margin-top:22px">${back ? `<button id="back">Назад</button>` : ''}<button class="primary" id="${nextId}">${nextLabel}</button></div>`;
+    `<div class="actions">${back ? backBtn : ''}<button class="primary" id="${nextId}">${nextLabel}</button></div>`;
 
   // ---------- экраны ----------
   const screens = {
     intro() {
-      return `<div class="stack">
-        <h1>Проверьте, нужна ли вам спирометрия</h1>
-        <p class="muted">ХОБЛ (хроническая болезнь лёгких) часто остаётся незамеченной: человек привыкает к кашлю и одышке. За 3 минуты мы оценим риск по анкете и подскажем, стоит ли проверить лёгкие.</p>
-        <div class="card stack">
-          <h3>Как это работает</h3>
-          <ul class="plain"><li>Ответьте на несколько вопросов (курение, кашель, одышка).</li><li>Покашляйте 3–5 раз перед микрофоном.</li><li>Получите результат: низкий, средний или высокий риск.</li></ul>
+      const ic = (d) => `<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg></span>`;
+      return `<div class="intro">
+        <div class="hero" aria-hidden="true">
+          <div class="orb"><i class="halo"></i><i class="halo h2"></i>
+            <div class="core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M12 11c-2-1.5-4.5-1-6 1.2C4 15 3.5 18.5 4 20c.6 1.7 3 1.5 4.5 0 1.2-1.3 3.5-3.2 3.5-6"/><path d="M12 11c2-1.5 4.5-1 6 1.2 2 2.8 2.5 6.3 2 7.8-.6 1.7-3 1.5-4.5 0-1.2-1.3-3.5-3.2-3.5-6"/></svg></div>
+          </div>
+          <div class="breath-cap"><span>вдох…</span><span>выдох…</span></div>
         </div>
-        <div class="notice">Это <b>не диагноз</b>. Подтвердить болезнь может только врач с помощью спирометрии.</div>
-        <label class="checkline"><input type="checkbox" id="agree"> <span>Я понимаю, что это оценка риска, а не диагноз. Мои ответы обрабатываются в этом браузере и никуда не отправляются, пока я сам не разрешу.</span></label>
-        <button class="primary block" id="start" disabled>Начать</button>
+        <h1>Нужна ли вам проверка лёгких?</h1>
+        <p class="lead">ХОБЛ часто не замечают: к кашлю и одышке привыкают. За 3 минуты оценим риск и подскажем, стоит ли сделать спирометрию.</p>
+        <ul class="how how-list">
+          <li>${ic('<path d="M9 4h6a2 2 0 0 1 2 2v14H7V6a2 2 0 0 1 2-2z"/><path d="M10 9h4M10 13h4"/>')}<span>Короткая анкета<small>Курение, кашель, одышка</small></span></li>
+          <li>${ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>')}<span>Запись кашля<small>3–5 раз перед микрофоном</small></span></li>
+          <li>${ic('<path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3z"/><path d="M9 12l2.2 2.2L15.5 10"/>')}<span>Результат<small>Низкий, средний или высокий риск</small></span></li>
+        </ul>
+        <div class="consent stack">
+          <div class="notice info">Это <b>не диагноз</b>. Подтвердить болезнь может только врач по результатам спирометрии.</div>
+          <label class="checkline"><input type="checkbox" id="agree"> <span>Я понимаю, что это оценка риска, а не диагноз. Ответы обрабатываются в этом браузере и не отправляются, пока я сам не разрешу.</span></label>
+        </div>
+        <div class="actions"><button class="primary" id="start" disabled>Начать</button></div>
       </div>`;
     },
     about() {
       const a = state.answers;
       return `<div class="stack"><h2>О вас</h2>
         ${numField('age', 'Возраст, полных лет', 'Модель рассчитана на возраст от 40 до 79 лет', 'min="18" max="100"')}
-        <div class="q"><div style="font-weight:600">Пол</div><div class="choices">
+        <div class="q"><div class="qt">Пол</div><div class="choices">
           <label class="choice ${a.sex === 'm' ? 'sel' : ''}"><input type="radio" name="sex" value="m" ${a.sex === 'm' ? 'checked' : ''}> Мужской</label>
           <label class="choice ${a.sex === 'f' ? 'sel' : ''}"><input type="radio" name="sex" value="f" ${a.sex === 'f' ? 'checked' : ''}> Женский</label></div></div>
         <div class="row">${numField('heightCm', 'Рост, см', '', 'min="120" max="220"')}${numField('weightKg', 'Вес, кг', '', 'min="30" max="250"')}</div>
@@ -86,7 +98,7 @@
       const a = state.answers;
       const sm = a.smoking;
       return `<div class="stack"><h2>Курение</h2>
-        <div class="q"><div style="font-weight:600">Вы курите сигареты?</div><div class="choices">
+        <div class="q"><div class="qt">Вы курите сигареты?</div><div class="choices">
           <label class="choice ${sm === 'current' ? 'sel' : ''}"><input type="radio" name="smoking" value="current" ${sm === 'current' ? 'checked' : ''}> Да, курю сейчас</label>
           <label class="choice ${sm === 'former' ? 'sel' : ''}"><input type="radio" name="smoking" value="former" ${sm === 'former' ? 'checked' : ''}> Курил(а) раньше, бросил(а)</label>
           <label class="choice ${sm === 'never' ? 'sel' : ''}"><input type="radio" name="smoking" value="never" ${sm === 'never' ? 'checked' : ''}> Никогда не курил(а) (меньше 100 сигарет за жизнь)</label></div></div>
@@ -112,7 +124,7 @@
       const a = state.answers;
       return `<div class="stack"><h2>Другие факторы</h2>
         <div class="notice">Эти ответы пока <b>не входят в расчёт</b>: у модели нет таких данных. Мы собираем их для будущего исследования в Казахстане.</div>
-        <div class="q"><div style="font-weight:600">Сколько лет вы работали в пыли, дыму или парах (шахта, металлургия, стройка, цех)?</div><div class="choices">
+        <div class="q"><div class="qt">Сколько лет вы работали в пыли, дыму или парах (шахта, металлургия, стройка, цех)?</div><div class="choices">
           ${[['0', 'Не работал(а)'], ['5', 'Меньше 5 лет'], ['15', 'От 5 до 15 лет'], ['30', 'Больше 15 лет']]
             .map(([v, l]) => `<label class="choice ${a.dust === v ? 'sel' : ''}"><input type="radio" name="dust" value="${v}" ${a.dust === v ? 'checked' : ''}> ${l}</label>`)
             .join('')}</div></div>
@@ -124,17 +136,17 @@
       return `<div class="stack"><h2>Запись кашля</h2>
         <p class="muted">Поднесите телефон на расстояние ладони ото рта. Нажмите на микрофон и покашляйте 3–5 раз с короткими паузами. Звук обрабатывается мгновенно и <b>нигде не сохраняется</b>.</p>
         <div class="card recorder" id="rec">
-          <button class="mic" id="mic" aria-label="Начать запись"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
-          <div id="recstate" style="font-weight:600">Нажмите, чтобы начать</div>
+          <div class="micwrap"><button class="mic" id="mic" aria-label="Начать запись"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button></div>
+          <div id="recstate">Нажмите, чтобы начать</div>
           <div class="timer" id="timer">0:00</div>
           <div class="meter"><i id="level"></i></div>
           <canvas class="wave" id="wave" width="600" height="140"></canvas>
         </div>
         <div id="coughout"></div>
         <div class="err" id="err"></div>
-        <div class="row"><button id="back">Назад</button><button class="primary" id="next">${state.cough ? 'Показать результат' : 'Пропустить запись'}</button></div>
-        <details><summary>Не получается записать?</summary><p class="muted small" style="margin-top:8px">Разрешите доступ к микрофону в браузере. Если звука нет, можно продолжить без записи: результат считается по анкете.</p>
-        <p style="margin-top:10px"><label class="btn" style="min-height:44px;cursor:pointer">Загрузить аудиофайл<input type="file" id="file" accept="audio/*" hidden></label></p></details>
+        <details><summary>Не получается записать?</summary><p class="muted small" style="margin-top:10px">Разрешите доступ к микрофону в браузере. Если звука нет, можно продолжить без записи: результат считается по анкете.</p>
+        <p style="margin-top:10px"><label class="btn" style="min-height:48px;cursor:pointer">Загрузить аудиофайл<input type="file" id="file" accept="audio/*" hidden></label></p></details>
+        <div class="actions">${backBtn}<button class="primary" id="next">${state.cough ? 'Показать результат' : 'Пропустить запись'}</button></div>
       </div>`;
     },
     result() {
@@ -161,16 +173,19 @@
           : `<div class="notice">${esc(c.message)}</div>`
         : `<div class="notice">Запись кашля пропущена. Результат рассчитан только по анкете.</div>`;
       const outOfRange = num('age') < 40 || num('age') > 79 ? `<div class="notice">Модель обучена на людях 40–79 лет. Для вашего возраста результат менее надёжен.</div>` : '';
+      const deg = -90 + pos * 180;
       return `<div class="stack">
-        <div class="zone ${r.zone}"><h1>${meta[0]}</h1><p>${meta[1]}</p></div>
+        <div class="verdict ${r.zone}">
+          ${dial(deg)}
+          <h1>${meta[0]}</h1><p>${meta[1]}</p>
+        </div>
         ${outOfRange}
-        <div class="card"><div class="gauge"><b style="left:${(pos * 100).toFixed(1)}%"></b></div><div class="gauge-labels"><span>низкий</span><span>средний</span><span>высокий</span></div></div>
-        <div class="card stack"><h3>Что делать</h3><p>${meta[2]}</p>
+        <div class="card what"><h3>Что делать</h3><p>${meta[2]}</p>
           <div class="notice bad"><b>Срочно к врачу или вызовите скорую</b>, если сильная одышка, трудно договорить фразу, губы или пальцы посинели, появилась спутанность сознания.</div></div>
-        ${factors.length ? `<div class="card"><h3>Что повлияло на оценку</h3>${factors.map((f) => `<div class="factor"><span>${esc(factorText(f))}</span><span class="tag ${f.contribution > 0 ? 'up' : 'down'}">${f.contribution > 0 ? 'повышает риск' : 'снижает риск'}</span></div>`).join('')}</div>` : ''}
+        ${factors.length ? `<div class="card"><h3>Что повлияло на оценку</h3>${factors.map((f) => `<div class="factor"><span class="arrow ${f.contribution > 0 ? 'up' : 'down'}">${f.contribution > 0 ? ARROW_UP : ARROW_DOWN}</span><span class="tx">${esc(factorText(f))}<small>${f.contribution > 0 ? 'повышает риск' : 'снижает риск'}</small></span></div>`).join('')}</div>` : ''}
         ${coughBlock}
         <details><summary>Как считается оценка и насколько ей можно верить</summary>
-          <div class="stack small" style="margin-top:10px">
+          <div class="stack small" style="margin-top:12px">
             <p>Оценка основана на логистической модели, обученной на американском исследовании NHANES (${esc(m.trained_on.years)}, ${m.trained_on.n} человек 40–79 лет со спирометрией). Среди людей с похожими ответами в этом исследовании примерно <b>${pct} из 100</b> имели ограничение воздушного потока (FEV1/FVC ниже 0,70 после бронхолитика).</p>
             <p>Для Казахстана модель <b>ещё не проверена</b>. На тестовых данных NHANES она различает больных и здоровых с AUC ${m.metrics.test_auc.toFixed(2)} (1,0 идеально, 0,5 случайно). Это сортировка, а не диагноз.</p>
             <p>Не учитывает: работу в пыли, печное отопление, загрязнение воздуха и другие факторы, важные для Казахстана.</p>
@@ -181,6 +196,19 @@
     },
   };
 
+  const ARROW_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+  const ARROW_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
+  // полукруглая шкала: три зоны по 60°, стрелка по углу deg (от -90 до 90)
+  function dial(deg) {
+    const pt = (a) => { const t = ((180 - a) * Math.PI) / 180; return [(100 + 80 * Math.cos(t)).toFixed(2), (100 - 80 * Math.sin(t)).toFixed(2)]; };
+    const arc = (a0, a1, cls) => { const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `<path class="track ${cls}" d="M${x0} ${y0}A80 80 0 0 1 ${x1} ${y1}"/>`; };
+    return `<svg class="dial" viewBox="0 0 200 124" role="img" aria-label="Шкала риска">
+      ${arc(4, 56, 'seg-low')}${arc(64, 116, 'seg-mid')}${arc(124, 176, 'seg-high')}
+      <g class="needle" style="--a:${deg.toFixed(1)}deg"><path d="M100 100L100 34" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="100" cy="100" r="9" fill="currentColor"/><circle cx="100" cy="100" r="3.5" fill="var(--surface)"/></g>
+      <text x="14" y="120" text-anchor="middle">низкий</text><text x="186" y="120" text-anchor="middle">высокий</text>
+    </svg>`;
+  }
+
   function saveBox() {
     if (state.saved) return `<div class="notice ok">Спасибо! Данные сохранены анонимно. Ваш номер записи: <b>${esc(state.saved)}</b>.</div>`;
     return `<h3>Помочь исследованию (по желанию)</h3>
@@ -188,7 +216,7 @@
       <label class="checkline"><input type="checkbox" id="consent"> <span>Разрешаю анонимно сохранить мои ответы для исследования</span></label>
       <label class="field">Код участника (если вам его выдали)<input type="text" id="pcode" maxlength="24" value="${esc(state.participantCode)}"></label>
       <div class="err" id="saveerr"></div>
-      <button class="primary" id="save" disabled>Сохранить</button>`;
+      <button class="primary block" id="save" disabled>Сохранить</button>`;
   }
 
   const plural = (n, a, b, c) => {
@@ -270,6 +298,7 @@
       let peak = 0;
       for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
       $('#level').style.width = Math.min(100, peak * 140) + '%';
+      $('#rec').style.setProperty('--lvl', Math.min(1, peak * 2.2).toFixed(2));
       drawWave(g, canvas);
     };
     src.connect(rec.proc);
@@ -288,8 +317,9 @@
   function drawWave(g, canvas) {
     const all = rec.chunks.slice(-12);
     g.clearRect(0, 0, canvas.width, canvas.height);
-    g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--brand') || '#0f6b6b';
-    g.lineWidth = 2;
+    g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--sky').trim() || '#3fb8dc';
+    g.lineWidth = 3;
+    g.lineJoin = 'round';
     g.beginPath();
     let x = 0;
     const total = all.reduce((n, c) => n + c.length, 0);
@@ -310,6 +340,7 @@
     rec.stream.getTracks().forEach((t) => t.stop());
     await rec.ctx.close();
     $('#mic').classList.remove('rec');
+    $('#rec').style.setProperty('--lvl', 0);
     $('#recstate').textContent = 'Обрабатываю запись…';
     const total = rec.chunks.reduce((n, c) => n + c.length, 0);
     const all = new Float32Array(total);
@@ -359,6 +390,7 @@
   // ---------- переходы ----------
   function go(step) {
     state.step = step;
+    document.body.dataset.step = step;
     render();
     window.scrollTo(0, 0);
   }
