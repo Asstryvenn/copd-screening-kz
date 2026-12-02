@@ -248,7 +248,7 @@
       <div class="card flat small muted">Проверку риска можно проходить и без аккаунта: ответы остаются только в вашем браузере.</div></div>`;
     const lc = u.last_check;
     return `<div class="stack"><h2>Профиль</h2>
-      <div class="card stack"><div class="profhead">${TX.avatarSvg(u.profile && u.profile.avatar)}<div><div class="bigline">${esc((u.profile && u.profile.full_name) || u.email)}</div><div class="muted small">${u.role === 'doctor' ? 'Врач, подтверждён кодом клиники' : 'Пациент'}${u.profile && u.profile.age ? ' · ' + u.profile.age + ' ' + TX.plural(u.profile.age, 'год', 'года', 'лет') : ''}</div><div class="muted small">${esc(u.email)}</div></div></div><button class="block" id="editprof">Изменить имя и аватарку</button>${u.role === 'doctor' ? '<button class="block" id="godoctor">Кабинет врача</button>' : ''}<button class="linkbtn" id="goonboard">Что умеет приложение</button></div>
+      <div class="card stack"><div class="profhead">${TX.avatarSvg(u.profile && u.profile.avatar)}<div><div class="bigline">${esc((u.profile && u.profile.full_name) || u.email)}</div><div class="muted small">${u.role === 'doctor' ? 'Врач, подтверждён кодом клиники' : 'Пациент'}${u.profile && u.profile.age ? ' · ' + u.profile.age + ' ' + TX.plural(u.profile.age, 'год', 'года', 'лет') : ''}</div><div class="muted small">${esc(u.email)}</div></div></div><button class="block" id="editprof">Изменить имя и аватарку</button>${u.role === 'doctor' || u.is_admin ? '<button class="block" id="godoctor">Кабинет врача: направление, QR-осмотры, просмотр КТ</button>' : ''}<button class="block planbtn" id="goplans"><span>Подписка</span><b>${esc(u.plan ? u.plan.limits.title : 'Бесплатно')}</b></button>${u.is_admin ? '<button class="block primary" id="goadmin">Админ-панель</button>' : ''}<button class="linkbtn" id="goonboard">Что умеет приложение</button></div>
       <div class="card stack"><h3>Последняя проверка</h3>
         ${lc ? `<div class="verdict-mini ${esc(lc.zone)}"><b>${esc(TX.ZONE[lc.zone] || '')}</b><span>${TX.fmtDate(lc.at)}</span></div>` : '<p class="muted">Пока нет. Пройдите проверку, и результат сохранится здесь.</p>'}
         <button class="block" id="gocheck">${lc ? 'Пройти заново' : 'Пройти проверку'}</button></div>
@@ -266,18 +266,20 @@
     const q = (s) => $(s);
     if (q('#gocheck')) q('#gocheck').onclick = () => { TX.state.result = null; TX.go('intro'); };
     if (q('#editprof')) q('#editprof').onclick = () => TX.go('settings');
+    if (q('#goplans')) q('#goplans').onclick = () => TX.go('plans');
+    if (q('#goadmin')) q('#goadmin').onclick = () => TX.go('admin');
     if (q('#godoctor')) q('#godoctor').onclick = () => TX.go('doctor');
     if (q('#goonboard')) q('#goonboard').onclick = () => { TX.afterOnboard = 'profile'; TX.go('onboard'); };
     if (q('#gonight')) q('#gonight').onclick = () => TX.go('night');
     if (q('#logout')) q('#logout').onclick = async () => {
       try { await TX.api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* токен всё равно убираем */ }
-      TX.setToken(null); TX.user = null; TX.go('profile');
+      TX.setToken(null); TX.user = null; TX.go('intro');
     };
     if (q('#delacc')) q('#delacc').onclick = async () => {
       if (!window.confirm('Удалить аккаунт и все данные (ночные замеры, дневник)? Это нельзя отменить.')) return;
       try {
         await TX.api('/api/me', { method: 'DELETE' });
-        TX.setToken(null); TX.user = null; TX.go('profile');
+        TX.setToken(null); TX.user = null; TX.go('intro');
       } catch (e) { $('#proferr').textContent = 'Не удалось удалить: ' + e.message; }
     };
   };

@@ -10,3 +10,7 @@ app/data/
 *.sqlite3
 # локальные настройки
 .claude/settings.local.json
+
+# секреты сервера (ключи OpenAI, Google, коды врачей, админы): только локально
+app/.env.local
+.env*

@@ -19,14 +19,15 @@
     const box = $('#chatbox');
     if (!box) return;
     if (C.enabled === false) {
-      box.innerHTML = '<div class="notice">ИИ-помощник пока не подключён: на сервере не задан ключ OpenAI. Администратору нужно указать OPENAI_API_KEY и OPENAI_MODEL.</div>';
+      box.innerHTML = '<div class="notice">ИИ-помощник пока не подключён. Администратор подключает его в админ-панели: ключ OpenAI и модель.</div>';
       $('#chatform').classList.add('off');
       return;
     }
-    box.innerHTML = C.msgs.length ? C.msgs.map((m) => `<div class="bub ${m.role}${m.emergency ? ' em' : ''}">${esc(m.content)}</div>${m.emergency ? `<div class="notice bad">${TX.t('Похоже на опасные симптомы. Не ждите ответа чата: вызовите скорую помощь или обратитесь за неотложной помощью.')}</div>` : ''}`).join('') + (C.busy ? '<div class="bub assistant typing"><i></i><i></i><i></i></div>' : '')
+    box.innerHTML = C.msgs.length ? C.msgs.map((m) => `<div class="bub ${m.role}${m.emergency ? ' em' : ''}">${esc(m.content)}</div>${m.upsell ? `<button class="mini upsell" data-plans>${TX.t('Посмотреть подписку')}</button>` : ''}${m.emergency ? `<div class="notice bad">${TX.t('Похоже на опасные симптомы. Не ждите ответа чата: вызовите скорую помощь или обратитесь за неотложной помощью.')}</div>` : ''}`).join('') + (C.busy ? '<div class="bub assistant typing"><i></i><i></i><i></i></div>' : '')
       : '<div class="muted center">Спросите о кашле, одышке, спирометрии или упражнениях.</div>';
     $('#chatsug').innerHTML = C.msgs.length ? '' : SUGGEST.map((s) => `<button class="chipbtn" data-s="${esc(s)}">${esc(TX.t(s))}</button>`).join('');
     $('#chatsug').querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => send(b.dataset.s)));
+    box.querySelectorAll('[data-plans]').forEach((b) => (b.onclick = () => TX.go('plans')));
     box.scrollTop = box.scrollHeight;
     window.scrollTo(0, document.body.scrollHeight);
   }
@@ -41,10 +42,21 @@
       const j = await TX.api('/api/chat', { json: { messages: C.msgs.map(({ role, content }) => ({ role, content })), lang: TX.lang } });
       C.msgs.push({ role: 'assistant', content: j.reply, emergency: j.emergency });
     } catch (e) {
-      C.msgs.push({ role: 'assistant', content: TX.t('Не получилось ответить') + ': ' + e.message });
+      C.msgs.push({ role: 'assistant', content: e.status === 402 ? e.message : TX.t('Не получилось ответить') + ': ' + e.message, upsell: e.status === 402 });
     }
     C.busy = false;
     draw();
+    quota();
+  }
+
+  async function quota() {
+    const q = $('#chatquota');
+    if (!q || !TX.user) return;
+    try {
+      const p = await TX.api('/api/me/plan');
+      const lim = p.limits.ai_per_day;
+      q.textContent = lim === null ? '' : `${TX.t('Сообщений сегодня')}: ${Math.max(lim - p.ai_used_today, 0)} / ${lim}`;
+    } catch (e) { q.textContent = ''; }
   }
 
   TX.binders.chat = async () => {
@@ -53,5 +65,7 @@
     $('#chatform').onsubmit = (e) => { e.preventDefault(); const i = $('#chatin'); const v = i.value; i.value = ''; send(v); };
     if (C.enabled === null) { try { C.enabled = (await TX.api('/api/chat/status')).enabled; } catch (e) { C.enabled = false; } }
     draw();
+    if (!$('#chatquota')) $('#chatform').insertAdjacentHTML('beforebegin', '<div class="muted small center" id="chatquota"></div>');
+    quota();
   };
 })();

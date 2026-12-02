@@ -243,7 +243,7 @@
   const seg = (id, opts, cur) => `<div class="ctseg" id="${id}">${Object.entries(opts).map(([k, v]) => `<button data-k="${k}" class="${k === cur ? 'on' : ''}">${v}</button>`).join('')}</div>`;
 
   TX.screens.ct = () => {
-    const isDoc = TX.user && TX.user.role === 'doctor';
+    const isDoc = TX.user && (TX.user.role === 'doctor' || TX.user.is_admin);
     const back = '<button class="linkbtn backlink" id="ctback">← В кабинет врача</button>';
     if (!isDoc) return `<div class="stack"><h2>Просмотр КТ</h2><p class="lead">Раздел для врачей. Войдите с ролью «врач».</p>${back}</div>`;
     const v = S.vol;
@@ -278,7 +278,7 @@
 
   TX.binders.ct = () => {
     $('#ctback').onclick = () => TX.go('doctor');
-    if (!TX.user || TX.user.role !== 'doctor') return;
+    if (!TX.user || !(TX.user.role === 'doctor' || TX.user.is_admin)) return;
     const f = $('#ctfiles'), d = $('#ctdir');
     if (f) f.onchange = () => f.files.length && openFiles(f.files);
     if (d) d.onchange = () => d.files.length && openFiles(d.files);

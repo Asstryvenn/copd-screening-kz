@@ -22,7 +22,16 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, audio, chat, screening
+# Локальные секреты (ключи, админы, коды врачей) лежат в app/.env.local, он не попадает в git.
+# Уже заданные переменные окружения важнее файла. Тесты файл не читают.
+_ENV = Path(__file__).resolve().parents[1] / '.env.local'
+if _ENV.exists() and not os.environ.get('TYNYS_NO_ENV_FILE'):
+    for _line in _ENV.read_text(encoding='utf-8').splitlines():
+        if '=' in _line and not _line.lstrip().startswith('#'):
+            _k, _v = _line.split('=', 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
+
+from . import accounts, admin, audio, billing, chat, screening  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
@@ -139,4 +148,6 @@ async def unhandled(request: Request, exc: Exception):  # noqa: ARG001
 app.include_router(accounts.router)
 app.include_router(chat.router)
 app.include_router(screening.router)
+app.include_router(admin.router)
+app.include_router(billing.router)
 app.mount('/', StaticFiles(directory=str(WEB), html=True), name='web')

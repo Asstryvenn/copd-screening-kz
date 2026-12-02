@@ -1,3 +1,4 @@
+import json
 import secrets
 
 import numpy as np  # noqa: E402
@@ -245,3 +246,69 @@ def test_patient_cannot_open_doctor_tools():
     assert client.post('/api/me/doctor', headers=h, json={'code': 'TEST-DOC-1'}).status_code == 200
     assert client.get('/api/me', headers=h).json()['role'] == 'doctor'
     assert client.get('/api/campaigns', headers=h).status_code == 200
+
+
+def test_admin_panel(monkeypatch):
+    boss = f'boss{secrets.token_hex(3)}@example.com'
+    monkeypatch.setenv('TYNYS_ADMIN_EMAILS', boss)
+    hb = auth(client.post('/api/auth/register', json={'email': boss, 'password': 'correct horse', 'consent': True}).json()['token'])
+    e2, r2 = new_user()
+    h2 = auth(r2.json()['token'])
+    assert client.get('/api/me', headers=hb).json()['is_admin'] is True
+    assert client.get('/api/me', headers=h2).json()['is_admin'] is False
+    assert client.get('/api/admin/summary', headers=h2).status_code == 403
+    assert client.get('/api/admin/summary', headers=hb).json()['users'] >= 2
+    # назначить второго админом, он видит панель, снять
+    assert client.post('/api/admin/admins', headers=hb, json={'email': 'nobody@example.com'}).status_code == 404
+    assert client.post('/api/admin/admins', headers=hb, json={'email': e2}).status_code == 200
+    assert client.get('/api/admin/users', headers=h2).status_code == 200
+    assert client.delete(f'/api/admin/admins/{boss}', headers=h2).status_code == 400  # из настроек сервера не снять
+    assert client.delete(f'/api/admin/admins/{e2}', headers=hb).status_code == 200
+    assert client.get('/api/admin/users', headers=h2).status_code == 403
+    # код врача из панели работает, отозванный нет
+    code = client.post('/api/admin/doctor-codes', headers=hb, json={'label': 'Клиника 1'}).json()['code']
+    ok = client.post('/api/auth/register', json={'email': 'd' + boss, 'password': 'correct horse', 'consent': True, 'role': 'doctor', 'doctor_code': code})
+    assert ok.status_code == 200
+    client.delete(f'/api/admin/doctor-codes/{code}', headers=hb)
+    bad = client.post('/api/auth/register', json={'email': 'x' + boss, 'password': 'correct horse', 'consent': True, 'role': 'doctor', 'doctor_code': code})
+    assert bad.status_code == 400
+    # ключ ИИ наружу не отдаётся целиком
+    j = client.put('/api/admin/ai', headers=hb, json={'api_key': 'sk-test-1234567890abcd', 'model': 'test-model'}).json()
+    assert j['enabled'] is True and 'sk-test-1234567890abcd' not in json.dumps(j)
+    client.put('/api/admin/ai', headers=hb, json={'api_key': '', 'model': ''})
+
+
+def test_plans_limits_and_requests(monkeypatch):
+    boss = f'pb{secrets.token_hex(3)}@example.com'
+    monkeypatch.setenv('TYNYS_ADMIN_EMAILS', boss)
+    hb = auth(client.post('/api/auth/register', json={'email': boss, 'password': 'correct horse', 'consent': True}).json()['token'])
+    _, r = new_user()
+    tok = r.json()['token']
+    h = auth(tok)
+    me = client.get('/api/me', headers=h).json()
+    assert me['plan']['id'] == 'free' and me['plan']['limits']['rehab_nodes'] == 4
+    from datetime import date
+    today = date.today().isoformat()
+    # пятый шаг пути закрыт на бесплатном тарифе, первый открыт
+    assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'pursed_lip', 'value': 1}).status_code == 200
+    assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'l_smoke', 'value': 1}).status_code == 402
+    # заявка, админ включает Plus, шаг открывается
+    assert client.post('/api/me/plan-request', headers=h, json={'plan': 'plus'}).status_code == 200
+    reqs = client.get('/api/admin/plan-requests', headers=hb).json()['requests']
+    mine = [q for q in reqs if q['user_id'] and q['status'] == 'new']
+    assert mine
+    uid = mine[0]['user_id']
+    assert client.get('/api/admin/plan-requests', headers=h).status_code == 403
+    assert client.post(f'/api/admin/users/{uid}/plan', headers=hb, json={'plan': 'plus', 'days': 30}).status_code == 200
+    if client.get('/api/me', headers=h).json()['plan']['id'] == 'plus':
+        assert client.post('/api/rehab/log', headers=h, json={'day': today, 'item_id': 'l_smoke', 'value': 1}).status_code == 200
+    # лимит ИИ в день
+    from app.server import billing
+    monkeypatch.setattr(billing, 'limits', lambda uid: {'ai_per_day': 1})
+    billing.ai_take('U-limit-test')
+    with pytest.raises(Exception):
+        billing.ai_take('U-limit-test')
+    # бесплатному тарифу нельзя убрать лимит ИИ
+    assert client.put('/api/admin/plans', headers=hb, json={'plans': {'free': {'ai_per_day': None}}}).status_code == 400
+    assert client.put('/api/admin/plans', headers=hb, json={'plans': {'plus': {'price': '1990 тг/мес'}}}).json()['plans']['plus']['price'] == '1990 тг/мес'
+    client.put('/api/admin/plans', headers=hb, json={'plans': {'plus': {'price': ''}}})

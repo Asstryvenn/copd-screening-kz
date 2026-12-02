@@ -214,7 +214,7 @@
 
   Object.assign(screens, TX.screens); // экраны из account.js, night.js, rehab.js
   const FLOW = ['about', 'smoking', 'breath', 'other', 'cough'];
-  const TAB_OF = { campaigns: 'profile', campaign: 'profile', night: 'night', rehab: 'rehab', exercise: 'rehab', lesson: 'rehab', reward: 'rehab', chat: 'chat', profile: 'profile', auth: 'profile', settings: 'profile', report: 'profile', onboard: 'profile', doctor: 'profile', referral: 'profile', ct: 'profile' };
+  const TAB_OF = { campaigns: 'profile', campaign: 'profile', night: 'night', rehab: 'rehab', exercise: 'rehab', lesson: 'rehab', reward: 'rehab', chat: 'chat', profile: 'profile', auth: 'profile', settings: 'profile', report: 'profile', onboard: 'profile', doctor: 'profile', referral: 'profile', ct: 'profile', admin: 'profile', plans: 'profile' };
 
   function saveBox() {
     if (state.saved) return `<div class="notice ok">Спасибо! Данные сохранены анонимно. Ваш номер записи: <b>${esc(state.saved)}</b>.</div>`;

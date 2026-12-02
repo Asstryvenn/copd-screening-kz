@@ -55,11 +55,18 @@
     return `<svg class="goalring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="${r}" class="gr-bg"/><circle cx="40" cy="40" r="${r}" class="gr-fg" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 40 40)"/></svg>`;
   }
 
+  const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const lockedNode = (id, n, it, lesson) => `<button class="node locked ${lesson ? 'lesson' : 'ex'}" data-plans style="--x:${SHIFT[n % SHIFT.length]}px" aria-label="${esc(it.title)}: Tynys Plus">
+        <span class="circle">${LOCK}</span><span class="nlabel"><b>${esc(it.title)}</b><small>Tynys Plus</small></span></button>`;
   function pathHtml() {
+    const lim = TX.user && TX.user.plan && TX.user.plan.limits ? TX.user.plan.limits.rehab_nodes : null;
     return `<div class="path">${PATH.map((id, n) => {
       const it = loc(find(id));
       const lesson = isLesson(id);
       const done = doneToday(id);
+      const locked = lim !== null && lim !== undefined && n >= lim;
+      if (locked && n === lim) return `<div class="plusgate"><b>${TX.t('Дальше — в Tynys Plus')}</b><span class="muted small">${TX.t('Ещё уроки и упражнения, больше вопросов ИИ-помощнику.')}</span><button class="mini" data-plans>${TX.t('Посмотреть подписку')}</button></div>` + lockedNode(id, n, it, lesson);
+      if (locked) return lockedNode(id, n, it, lesson);
       return `<button class="node ${lesson ? 'lesson' : 'ex'} ${done ? 'done' : ''}" ${lesson ? 'data-lesson' : 'data-ex'}="${esc(id)}" style="--x:${SHIFT[n % SHIFT.length]}px">
         <span class="circle">${done ? ICON.check : lesson ? ICON.book : ICON.wind}</span>
         <span class="nlabel"><b>${esc(it.title)}</b><small>+${it.xp} ${TX.t('очков')}${it.minutes ? ` · ${it.minutes} ${TX.t('мин')}` : ''}</small></span></button>`;
@@ -91,6 +98,7 @@
       const draw = () => {
         box.innerHTML = bodyHtml();
         TX.wireLogin(box);
+        box.querySelectorAll('[data-plans]').forEach((b) => (b.onclick = () => TX.go('plans')));
         box.querySelectorAll('[data-ex]').forEach((b) => (b.onclick = () => { H.cur = b.dataset.ex; TX.go('exercise'); }));
         box.querySelectorAll('[data-lesson]').forEach((b) => (b.onclick = () => { H.lesson = { id: b.dataset.lesson, i: 0, correct: 0, picked: null }; TX.go('lesson'); }));
         box.querySelectorAll('[data-feel]').forEach((b) => (b.onclick = async () => {

@@ -13,21 +13,26 @@
     <path d="M24 6v15"/><path d="M24 21c-3.5-3-8.5-2-11 2.5C9.5 29.5 8.5 37 9.5 40c1.2 3.4 6 3 8.8 0 2.2-2.4 5.7-6.2 5.7-12"/>
     <path d="M24 21c3.5-3 8.5-2 11 2.5 3.5 6 4.5 13.5 3.5 16.5-1.2 3.4-6 3-8.8 0-2.2-2.4-5.7-6.2-5.7-12"/></g></svg>`;
 
-  // ---------- аватарки: инициалы на цветном круге, у части с орнаментом ----------
+  // ---------- аватарки: персонаж-лёгкие в разных цветах и с разными вещами ----------
+  const ACC = {
+    glasses: '<g stroke="#0a2c40" stroke-width="3" fill="none"><circle cx="44" cy="62" r="9"/><circle cx="76" cy="62" r="9"/><path d="M53 62h14"/></g>',
+    tubeteika: '<path d="M38 30q22-18 44 0v6H38z" fill="#b8352a"/><path d="M42 33h36" stroke="#e0a100" stroke-width="3" stroke-dasharray="4 3"/>',
+    phones: '<path d="M22 58q0-40 38-40t38 40" stroke="#0a2c40" stroke-width="5" fill="none"/><rect x="14" y="54" width="12" height="20" rx="5" fill="#0a2c40"/><rect x="94" y="54" width="12" height="20" rx="5" fill="#0a2c40"/>',
+    scarf: '<path d="M30 92q30 14 60 0l-4 10q-26 10-52 0z" fill="#e0a100"/><path d="M78 98l6 16 8-4-6-14" fill="#e0a100"/>',
+  };
+  const face = (color, acc) => `<svg class="face" viewBox="0 0 120 120" aria-hidden="true">
+    <path d="M60 16v22" stroke="#0a2c40" stroke-width="6" stroke-linecap="round"/>
+    <path d="M58 40C50 30 30 30 22 50c-8 20-6 46 8 52 14 6 28-6 30-26z" fill="${color}"/>
+    <path d="M62 40c8-10 28-10 36 10 8 20 6 46-8 52-14 6-28-6-30-26z" fill="${color}"/>
+    <path d="M30 56q4-10 14-12" stroke="#fff" stroke-opacity=".45" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <circle cx="44" cy="62" r="5" fill="#0a2c40"/><circle cx="76" cy="62" r="5" fill="#0a2c40"/><circle cx="46" cy="60" r="1.6" fill="#fff"/><circle cx="78" cy="60" r="1.6" fill="#fff"/>
+    <circle cx="36" cy="74" r="4.5" fill="#ff8a7a" opacity=".55"/><circle cx="84" cy="74" r="4.5" fill="#ff8a7a" opacity=".55"/>
+    <path d="M52 76q8 6 16 0" stroke="#0a2c40" stroke-width="4" fill="none" stroke-linecap="round"/>${acc ? ACC[acc] : ''}</svg>`;
   TX.AVATARS = {
-    a1: ['#1d7fa6', ''], a2: ['#0f5d50', ''], a3: ['#8a3b2e', ''], a4: ['#4a3f8c', ''],
-    a5: ['#1d7fa6', 'orn'], a6: ['#0f5d50', 'orn'], a7: ['#8a3b2e', 'orn'], a8: ['#2b3a44', 'orn'],
+    a1: ['#3fb8dc', ''], a2: ['#e0a100', ''], a3: ['#ff8a7a', ''], a4: ['#4fc79a', ''],
+    a5: ['#9d8cf2', 'glasses'], a6: ['#3fb8dc', 'tubeteika'], a7: ['#ff8a7a', 'phones'], a8: ['#4fc79a', 'scarf'],
   };
-  const initials = () => {
-    const p = TX.user && TX.user.profile;
-    const n = (p && p.full_name) || (TX.user && TX.user.email) || '';
-    return n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'T';
-  };
-  TX.avatarSvg = (id, letters) => {
-    const [c, deco] = TX.AVATARS[id] || TX.AVATARS.a1;
-    const orn = deco ? '<path d="M6 34c0-4 5-5 6-2s-3 4-4 1.5M30 34c0-4-5-5-6-2s3 4 4 1.5" stroke="rgba(255,255,255,.45)" stroke-width="1.4" fill="none" stroke-linecap="round"/>' : '';
-    return `<span class="avatar"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="18" fill="${c}"/>${orn}<text x="18" y="${deco ? 20.5 : 23}" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-weight="700" font-size="13" fill="#fff">${esc(letters || initials())}</text></svg></span>`;
-  };
+  TX.avatarSvg = (id) => { const [c, a] = TX.AVATARS[id] || TX.AVATARS.a1; return `<span class="avatar face-av">${face(c, a)}</span>`; };
   TX.userName = () => { const p = TX.user && TX.user.profile; if (!p || !p.full_name) return ''; const parts = p.full_name.split(' '); return parts.length > 1 ? parts[1] : parts[0]; };
 
   // ---------- экран загрузки ----------

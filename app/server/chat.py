@@ -1,7 +1,7 @@
 """ИИ-чат Tynys через OpenAI API.
 
 Ключ и модель берутся из переменных окружения (в код и в репозиторий их класть нельзя):
-  OPENAI_API_KEY, OPENAI_MODEL, при необходимости OPENAI_BASE_URL (по умолчанию https://api.openai.com/v1).
+  OPENAI_API_KEY, OPENAI_MODEL, при необходимости TYNYS_OPENAI_BASE_URL (по умолчанию https://api.openai.com/v1).
 Без ключа чат выключен. Ваш email в запрос не попадает. Зона риска и итоги ночей передаются
 только если человек сам разрешил это в настройках приватности.
 """
@@ -12,6 +12,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -47,8 +48,39 @@ class ChatIn(BaseModel):
     lang: str = Field(default='ru', pattern='^(ru|kk)$')
 
 
+def ai_conf():
+    """Ключ и модель: сначала из админ-панели (база на сервере), иначе из переменных окружения."""
+    from .admin import get_setting
+    key = get_setting('openai_api_key') or os.environ.get('OPENAI_API_KEY')
+    model = get_setting('openai_model') or os.environ.get('OPENAI_MODEL')
+    base = os.environ.get('TYNYS_OPENAI_BASE_URL', 'https://api.openai.com/v1').rstrip('/')
+    return key, model, base
+
+
 def configured() -> bool:
-    return bool(os.environ.get('OPENAI_API_KEY') and os.environ.get('OPENAI_MODEL'))
+    key, model, _ = ai_conf()
+    return bool(key and model)
+
+
+# «Обучение» помощника: проверенные сведения о приложении и упражнениях подставляются в системную подсказку.
+# Дообучение модели (fine-tuning) не делаем: нет размеченных диалогов, одобренных врачом.
+KNOWLEDGE_PATH = Path(__file__).with_name('assistant_knowledge.md')
+
+
+def knowledge() -> str:
+    parts = []
+    if KNOWLEDGE_PATH.exists():
+        parts.append(KNOWLEDGE_PATH.read_text(encoding='utf-8'))
+    try:
+        rc = json.loads(accounts.REHAB_PATH.read_text(encoding='utf-8'))
+        items = '; '.join(f"{i['title']}: {i.get('how', i.get('summary', ''))}"[:300] for i in rc.get('items', []))
+        if items:
+            parts.append('Упражнения в приложении (черновик, утверждает врач-партнёр): ' + items)
+        if rc.get('safety'):
+            parts.append('Когда остановить упражнение: ' + (rc['safety'] if isinstance(rc['safety'], str) else ' '.join(rc['safety'])))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return '\n\n'.join(parts)
 
 
 @router.get('/status')
@@ -76,11 +108,11 @@ def _context_note(user_id: str) -> str:
 
 
 def _ask_openai(messages: list) -> str:
-    base = os.environ.get('OPENAI_BASE_URL', 'https://api.openai.com/v1').rstrip('/')
+    key, model, base = ai_conf()
     req = urllib.request.Request(
         base + '/chat/completions',
-        data=json.dumps({'model': os.environ['OPENAI_MODEL'], 'messages': messages, 'max_tokens': 500}).encode(),
-        headers={'content-type': 'application/json', 'authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']},
+        data=json.dumps({'model': model, 'messages': messages, 'max_completion_tokens': 600}).encode(),
+        headers={'content-type': 'application/json', 'authorization': 'Bearer ' + key},
     )
     try:
         with urllib.request.urlopen(req, timeout=40) as r:
@@ -94,6 +126,8 @@ def _ask_openai(messages: list) -> str:
 async def chat(c: ChatIn, user: dict = Depends(accounts.current_user)):
     if not configured():
         raise HTTPException(503, 'ИИ-чат не подключён: на сервере не задан ключ.')
+    from . import billing
+    await run_in_threadpool(billing.ai_take, user['id'])  # дневной лимит по тарифу
     now = time.time()
     lst = [t for t in _calls.get(user['id'], []) if now - t < 3600]
     if len(lst) >= RATE_PER_HOUR:
@@ -103,7 +137,8 @@ async def chat(c: ChatIn, user: dict = Depends(accounts.current_user)):
     last = c.messages[-1]
     if last.role != 'user':
         raise HTTPException(400, 'Последнее сообщение должно быть от человека')
-    sys = SYSTEM + ' Язык ответа по умолчанию: ' + ('казахский' if c.lang == 'kk' else 'русский') + '.'
+    kb = await run_in_threadpool(knowledge)
+    sys = SYSTEM + ('\n\nСведения о приложении Tynys (опирайся на них, не выдумывай другие функции):\n' + kb if kb else '') + ' Язык ответа по умолчанию: ' + ('казахский' if c.lang == 'kk' else 'русский') + '.'
     note = await run_in_threadpool(_context_note, user['id'])
     if note:
         sys += ' Контекст пользователя (передан с его разрешения): ' + note

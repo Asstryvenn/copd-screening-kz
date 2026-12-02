@@ -272,6 +272,10 @@ def campaign_create(body: CampaignIn, user: dict = Depends(require_doctor)):
     cid = 'C-' + secrets.token_hex(6)
     con = sdb()
     try:
+        from . import billing
+        from .accounts import is_admin
+        active = con.execute('SELECT COUNT(*) FROM campaigns WHERE owner_id = ? AND active = 1', (user['id'],)).fetchone()[0]
+        billing.campaigns_allowed(user['id'], active, is_admin(user['id'], user['email']))
         with con:
             con.execute('INSERT INTO campaigns (id, owner_id, name, token, created_at, active) VALUES (?,?,?,?,?,1)', (cid, user['id'], name, secrets.token_urlsafe(9), int(time.time())))
         return _campaign_out(con, _own(con, cid, user))

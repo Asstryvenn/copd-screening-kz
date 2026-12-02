@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS nights (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, started_at INTEGER, ended_at INTEGER, status TEXT,
   chunks INTEGER DEFAULT 0, quiet_chunks INTEGER DEFAULT 0, covered_s REAL DEFAULT 0, coughs INTEGER DEFAULT 0,
   hourly_json TEXT DEFAULT '[]', summary_json TEXT);
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS doctor_codes (
+  code TEXT PRIMARY KEY, label TEXT, created_by TEXT, created_at INTEGER, active INTEGER DEFAULT 1, used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS rehab_log (
   user_id TEXT NOT NULL, day TEXT NOT NULL, item_id TEXT NOT NULL, value INTEGER, created_at INTEGER,
   PRIMARY KEY (user_id, day, item_id));
@@ -58,7 +61,7 @@ def db() -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     if not _ready:
         con.executescript(SCHEMA)
-        for col in ('prefs_json TEXT', "role TEXT DEFAULT 'patient'", 'profile_json TEXT', 'doctor_verified INTEGER DEFAULT 0'):  # базы, созданные до этих полей
+        for col in ('prefs_json TEXT', "role TEXT DEFAULT 'patient'", 'profile_json TEXT', 'doctor_verified INTEGER DEFAULT 0', 'is_admin INTEGER DEFAULT 0'):  # базы, созданные до этих полей
             try:
                 con.execute('ALTER TABLE users ADD COLUMN ' + col)
             except sqlite3.OperationalError:
@@ -129,12 +132,46 @@ def _doctor_codes() -> set:
     return {c.strip() for c in os.environ.get('TYNYS_DOCTOR_CODES', '').split(',') if c.strip()}
 
 
+def _db_codes() -> set:
+    con = db()
+    try:
+        return {r['code'] for r in con.execute('SELECT code FROM doctor_codes WHERE active = 1')}
+    finally:
+        con.close()
+
+
 def _check_doctor_code(code: Optional[str]) -> None:
-    codes = _doctor_codes()
+    """Код из переменной окружения или выданный админом в админ-панели."""
+    codes = _doctor_codes() | _db_codes()
     if not codes:
         raise HTTPException(400, 'Регистрация врачей сейчас только по приглашению клиники-партнёра')
     if not code or not any(hmac.compare_digest(code.strip(), c) for c in codes):
         raise HTTPException(400, 'Неверный код врача. Код выдаёт клиника-партнёр.')
+    con = db()
+    with con:
+        con.execute('UPDATE doctor_codes SET used = used + 1 WHERE code = ?', (code.strip(),))
+    con.close()
+
+
+def admin_emails() -> set:
+    return {e.strip().lower() for e in os.environ.get('TYNYS_ADMIN_EMAILS', '').split(',') if e.strip()}
+
+
+def is_admin(user_id: str, email: str) -> bool:
+    if email.lower() in admin_emails():
+        return True
+    con = db()
+    try:
+        row = con.execute('SELECT is_admin FROM users WHERE id = ?', (user_id,)).fetchone()
+    finally:
+        con.close()
+    return bool(row and row['is_admin'])
+
+
+def require_admin(user: dict = Depends(current_user)) -> dict:
+    if not is_admin(user['id'], user['email']):
+        raise HTTPException(403, 'Раздел только для администраторов')
+    return user
 
 
 def require_doctor(user: dict = Depends(current_user)) -> dict:
@@ -143,7 +180,7 @@ def require_doctor(user: dict = Depends(current_user)) -> dict:
         row = con.execute('SELECT role, doctor_verified FROM users WHERE id = ?', (user['id'],)).fetchone()
     finally:
         con.close()
-    if not row or row['role'] != 'doctor' or not row['doctor_verified']:
+    if (not row or row['role'] != 'doctor' or not row['doctor_verified']) and not is_admin(user['id'], user['email']):
         raise HTTPException(403, 'Раздел только для подтверждённых врачей')
     return user
 
@@ -249,7 +286,14 @@ def me(user: dict = Depends(current_user)):
     finally:
         con.close()
     return {'email': user['email'], 'last_check': json.loads(u['last_check_json']) if u and u['last_check_json'] else None, 'nights': n, 'role': ('doctor' if u and u['role'] == 'doctor' and u['doctor_verified'] else 'patient'),
-            'role_verified': bool(u and u['role'] == 'doctor' and u['doctor_verified']), 'prefs': _prefs(u['prefs_json'] if u else None), 'profile': _profile(u['profile_json'] if u else None)}
+            'role_verified': bool(u and u['role'] == 'doctor' and u['doctor_verified']),
+            'is_admin': is_admin(user['id'], user['email']), 'plan': _plan_info(user['id']), 'prefs': _prefs(u['prefs_json'] if u else None), 'profile': _profile(u['profile_json'] if u else None)}
+
+
+def _plan_info(uid: str) -> dict:
+    from . import billing
+    pid, until = billing.user_plan(uid)
+    return {'id': pid, 'until': until, 'limits': billing.plans()[pid]}
 
 
 DEFAULT_PREFS = {'ai_context': False, 'research': False}
@@ -560,6 +604,9 @@ def rehab_log(r: RehabLog, user: dict = Depends(current_user)):
     ids = {i['id'] for i in prog['items']} | {i['id'] for i in prog['lessons']} | {'feeling'}
     if r.item_id not in ids:
         raise HTTPException(400, 'Неизвестное упражнение')
+    from . import billing  # тариф: часть пути упражнений открыта только в Plus
+    if not billing.rehab_allowed(user['id'], r.item_id, prog.get('path', [])):
+        raise HTTPException(402, 'Это задание входит в Tynys Plus')
     if r.item_id == 'feeling' and not (r.value and 1 <= r.value <= 5):
         raise HTTPException(400, 'Самочувствие: число от 1 до 5')
     if not DAY_RE.match(r.day):
