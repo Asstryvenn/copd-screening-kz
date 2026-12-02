@@ -1,5 +1,6 @@
-"""Сервер Tynys: раздаёт приложение, анализирует запись кашля (в памяти, без сохранения звука)
-и, только с согласием человека, сохраняет анонимные ответы для исследования.
+"""Сервер Tynys: раздаёт приложение, анализирует запись кашля (в памяти, без сохранения звука),
+ведёт аккаунты, ночные записи и реабилитацию (accounts.py) и, только с согласием человека,
+сохраняет анонимные ответы для исследования.
 
 Запуск из корня проекта:  ml/.venv/bin/uvicorn app.server.main:app --port 8000
 """
@@ -12,6 +13,8 @@ import secrets
 import sqlite3
 import time
 from pathlib import Path
+
+import numpy as np
 from typing import Any, Dict, Optional
 
 from fastapi import FastAPI, HTTPException, Request
@@ -19,7 +22,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio
+from . import accounts, audio, chat, screening
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
@@ -68,9 +71,25 @@ async def cough_analyze(request: Request):
         raise HTTPException(413, 'Запись слишком большая')
     try:
         x = audio.decode_audio(body)
-        return audio.analyze(x)
+        res = audio.analyze(x)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    return check_min_coughs(res, x)
+
+
+def check_min_coughs(res: dict, x) -> dict:
+    """Для оценки нужно минимум 3 кашля; добавляем уровень фона (дБ от полной шкалы) для подсказки про шум."""
+    n = res.get('n_coughs', 0)
+    res['min_coughs'] = screening.MIN_COUGHS
+    res['enough_coughs'] = n >= screening.MIN_COUGHS
+    if len(x):
+        floor = float(np.percentile(audio.rms_envelope(x), 20))
+        res['noise_dbfs'] = round(20 * float(np.log10(floor + 1e-9)), 1)
+    if res.get('ok') and n < screening.MIN_COUGHS:
+        res['ok'] = False
+        res['quality'] = 'too_few'
+        res['message'] = f'Найдено {n} из {screening.MIN_COUGHS} нужных кашлей. Запишите ещё раз и покашляйте 3–5 раз с паузами.'
+    return res
 
 
 # ---------- сохранение для исследования (только с согласием) ----------
@@ -117,4 +136,7 @@ async def unhandled(request: Request, exc: Exception):  # noqa: ARG001
     return JSONResponse({'detail': 'Ошибка сервера'}, status_code=500)
 
 
+app.include_router(accounts.router)
+app.include_router(chat.router)
+app.include_router(screening.router)
 app.mount('/', StaticFiles(directory=str(WEB), html=True), name='web')

@@ -1,6 +1,6 @@
 // Простой кэш статических файлов; модель и API всегда с сети.
-const CACHE = 'tynys-v2';
-const ASSETS = ['/', '/style.css', '/app.js', '/risk.js', '/icon.svg', '/manifest.webmanifest', '/fonts/onest-cyrillic.woff2', '/fonts/onest-latin.woff2'];
+const CACHE = 'tynys-v13';
+const ASSETS = ['/', '/style.css', '/app.js', '/risk.js', '/account.js', '/i18n.js', '/kk.js', '/chat.js', '/settings.js', '/onboard.js', '/doctor.js', '/mascot.js', '/qr.js', '/screening.js', '/dicom.js', '/ct.js', '/night.js', '/rehab.js', '/icon.svg', '/manifest.webmanifest', '/fonts/onest-cyrillic.woff2', '/fonts/onest-latin.woff2'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

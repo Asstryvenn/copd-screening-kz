@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-os.environ['TYNYS_DATA_DIR'] = tempfile.mkdtemp(prefix='tynys-test-')
+os.environ.setdefault('TYNYS_DATA_DIR', tempfile.mkdtemp(prefix='tynys-test-'))
 
 from fastapi.testclient import TestClient  # noqa: E402
 

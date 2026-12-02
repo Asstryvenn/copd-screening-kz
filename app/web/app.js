@@ -62,6 +62,7 @@
   // ---------- экраны ----------
   const screens = {
     intro() {
+      if (state.screen) return TX.screenIntro(state.screen);
       const ic = (d) => `<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg></span>`;
       return `<div class="intro">
         <div class="hero" aria-hidden="true">
@@ -134,10 +135,11 @@
     },
     cough() {
       return `<div class="stack"><h2>Запись кашля</h2>
-        <p class="muted">Поднесите телефон на расстояние ладони ото рта. Нажмите на микрофон и покашляйте 3–5 раз с короткими паузами. Звук обрабатывается мгновенно и <b>нигде не сохраняется</b>.</p>
+        <p class="muted">Поднесите телефон на расстояние ладони ото рта. Нажмите на микрофон, 2 секунды помолчите (проверим шум вокруг), затем покашляйте 3–5 раз с короткими паузами. Нужно минимум 3 кашля. Звук обрабатывается мгновенно и <b>нигде не сохраняется</b>.</p>
         <div class="card recorder" id="rec">
           <div class="micwrap"><button class="mic" id="mic" aria-label="Начать запись"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button></div>
-          <div id="recstate">Нажмите, чтобы начать</div>
+          <div id="recstate">Нажмите: сначала 2 секунды проверим тишину</div>
+          <div class="bgline" id="bg" hidden><span>Фон</span><div class="bgbar"><i id="bglvl"></i></div><b id="bgtx"></b></div>
           <div class="timer" id="timer">0:00</div>
           <div class="meter"><i id="level"></i></div>
           <canvas class="wave" id="wave" width="600" height="140"></canvas>
@@ -146,7 +148,7 @@
         <div class="err" id="err"></div>
         <details><summary>Не получается записать?</summary><p class="muted small" style="margin-top:10px">Разрешите доступ к микрофону в браузере. Если звука нет, можно продолжить без записи: результат считается по анкете.</p>
         <p style="margin-top:10px"><label class="btn" style="min-height:48px;cursor:pointer">Загрузить аудиофайл<input type="file" id="file" accept="audio/*" hidden></label></p></details>
-        <div class="actions">${backBtn}<button class="primary" id="next">${state.cough ? 'Показать результат' : 'Пропустить запись'}</button></div>
+        <div class="actions">${backBtn}<button class="primary" id="next">${state.cough && state.cough.ok ? 'Показать результат' : 'Пропустить запись'}</button></div>
       </div>`;
     },
     result() {
@@ -175,6 +177,7 @@
       const outOfRange = num('age') < 40 || num('age') > 79 ? `<div class="notice">Модель обучена на людях 40–79 лет. Для вашего возраста результат менее надёжен.</div>` : '';
       const deg = -90 + pos * 180;
       return `<div class="stack">
+        ${state.screen && state.screen.ticket ? `<div class="card stack">${TX.ticketBox()}</div>` : ''}
         <div class="verdict ${r.zone}">
           ${dial(deg)}
           <h1>${meta[0]}</h1><p>${meta[1]}</p>
@@ -190,8 +193,8 @@
             <p>Для Казахстана модель <b>ещё не проверена</b>. На тестовых данных NHANES она различает больных и здоровых с AUC ${m.metrics.test_auc.toFixed(2)} (1,0 идеально, 0,5 случайно). Это сортировка, а не диагноз.</p>
             <p>Не учитывает: работу в пыли, печное отопление, загрязнение воздуха и другие факторы, важные для Казахстана.</p>
           </div></details>
-        <div class="card stack" id="savebox">${saveBox()}</div>
-        <button class="block" id="again">Пройти заново</button>
+        ${state.screen ? '' : `<div class="card stack" id="savebox">${saveBox()}</div>`}
+        <button class="block" id="again">${state.screen ? 'Следующий человек' : 'Пройти заново'}</button>
       </div>`;
     },
   };
@@ -208,6 +211,10 @@
       <text x="14" y="120" text-anchor="middle">низкий</text><text x="186" y="120" text-anchor="middle">высокий</text>
     </svg>`;
   }
+
+  Object.assign(screens, TX.screens); // экраны из account.js, night.js, rehab.js
+  const FLOW = ['about', 'smoking', 'breath', 'other', 'cough'];
+  const TAB_OF = { campaigns: 'profile', campaign: 'profile', night: 'night', rehab: 'rehab', exercise: 'rehab', lesson: 'rehab', reward: 'rehab', chat: 'chat', profile: 'profile', auth: 'profile', settings: 'profile', report: 'profile', onboard: 'profile', doctor: 'profile', referral: 'profile', ct: 'profile' };
 
   function saveBox() {
     if (state.saved) return `<div class="notice ok">Спасибо! Данные сохранены анонимно. Ваш номер записи: <b>${esc(state.saved)}</b>.</div>`;
@@ -275,10 +282,23 @@
   }
 
   // ---------- запись звука ----------
-  const rec = { ctx: null, stream: null, proc: null, chunks: [], rate: 44100, t0: 0, timer: null, active: false };
+  const rec = { ctx: null, stream: null, proc: null, chunks: [], rate: 44100, t0: 0, timer: null, active: false, phase: '', bgSum: 0, bgN: 0, bgDb: null, force: false };
+  // Пороги фона в дБ от полной шкалы (без автоусиления). [допущение] подобрать на пилоте в цеху.
+  const BG = { quiet: -50, noisy: -38, checkMs: 2000 };
+  const bgLabel = (db) => (db > BG.noisy ? ['шумно', 'bad'] : db > BG.quiet ? ['терпимо', 'warn'] : ['тихо', 'ok']);
+  function showBg(db) {
+    const el = $('#bg');
+    if (!el) return;
+    el.hidden = false;
+    const [t, cls] = bgLabel(db);
+    el.className = 'bgline ' + cls;
+    $('#bglvl').style.width = Math.max(4, Math.min(100, ((db + 70) / 50) * 100)) + '%';
+    $('#bgtx').textContent = t;
+  }
 
-  async function startRec() {
+  async function startRec(force) {
     $('#err').textContent = '';
+    $('#coughout').innerHTML = '';
     try {
       rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (e) {
@@ -290,14 +310,21 @@
     const src = rec.ctx.createMediaStreamSource(rec.stream);
     rec.proc = rec.ctx.createScriptProcessor(4096, 1, 1);
     rec.chunks = [];
+    rec.bgSum = 0; rec.bgN = 0; rec.force = !!force;
     const canvas = $('#wave');
     const g = canvas.getContext('2d');
     rec.proc.onaudioprocess = (ev) => {
       const data = new Float32Array(ev.inputBuffer.getChannelData(0));
-      rec.chunks.push(data);
-      let peak = 0;
-      for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+      let peak = 0, sq = 0;
+      for (let i = 0; i < data.length; i++) { peak = Math.max(peak, Math.abs(data[i])); sq += data[i] * data[i]; }
+      if (!$('#level')) return;
       $('#level').style.width = Math.min(100, peak * 140) + '%';
+      if (rec.phase === 'check') {
+        rec.bgSum += sq; rec.bgN += data.length;
+        showBg(10 * Math.log10(sq / data.length + 1e-12));
+        return;
+      }
+      rec.chunks.push(data);
       $('#rec').style.setProperty('--lvl', Math.min(1, peak * 2.2).toFixed(2));
       drawWave(g, canvas);
     };
@@ -305,14 +332,52 @@
     rec.proc.connect(rec.ctx.destination);
     rec.t0 = Date.now();
     rec.active = true;
-    $('#mic').classList.add('rec');
-    $('#mic').setAttribute('aria-label', 'Остановить запись');
-    $('#recstate').textContent = 'Идёт запись: покашляйте 3–5 раз';
+    rec.phase = 'check';
+    $('#mic').classList.add('checking');
+    $('#mic').setAttribute('aria-label', 'Отменить');
+    $('#recstate').textContent = 'Проверяю шум вокруг. Помолчите 2 секунды…';
     rec.timer = setInterval(() => {
+      if (rec.phase === 'check') {
+        if (Date.now() - rec.t0 >= BG.checkMs) finishCheck();
+        return;
+      }
       const s = Math.floor((Date.now() - rec.t0) / 1000);
       $('#timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
       if (s >= 20) stopRec();
     }, 250);
+  }
+  function finishCheck() {
+    const db = rec.bgN ? 10 * Math.log10(rec.bgSum / rec.bgN + 1e-12) : -100;
+    rec.bgDb = Math.round(db * 10) / 10;
+    showBg(db);
+    if (db > BG.noisy && !rec.force) {
+      cancelRec();
+      $('#recstate').textContent = 'Вокруг слишком шумно';
+      $('#coughout').innerHTML = `<div class="notice bad stack"><span><b>Слишком шумно для записи.</b> Станки, вентиляция или разговоры заглушают кашель. Перейдите в тихое место: коридор, кабинет, раздевалку, и проверьте снова.</span>
+        <span class="row"><button class="primary" id="recheck">Проверить снова</button><button id="forcerec">Записать всё равно</button></span></div>`;
+      $('#recheck').onclick = () => startRec(false);
+      $('#forcerec').onclick = () => startRec(true);
+      return;
+    }
+    rec.phase = 'rec';
+    rec.chunks = [];
+    rec.t0 = Date.now();
+    $('#mic').classList.remove('checking');
+    $('#mic').classList.add('rec');
+    $('#mic').setAttribute('aria-label', 'Остановить запись');
+    $('#recstate').textContent = db > BG.noisy ? 'Идёт запись в шуме: покашляйте 3–5 раз громко' : 'Идёт запись: покашляйте 3–5 раз';
+  }
+  function cancelRec() {
+    rec.active = false;
+    rec.phase = '';
+    clearInterval(rec.timer);
+    rec.proc.disconnect();
+    rec.stream.getTracks().forEach((t) => t.stop());
+    rec.ctx.close();
+    const mic = $('#mic');
+    if (mic) { mic.classList.remove('rec', 'checking'); mic.setAttribute('aria-label', 'Начать запись'); }
+    if ($('#rec')) $('#rec').style.setProperty('--lvl', 0);
+    if ($('#level')) $('#level').style.width = '0%';
   }
   function drawWave(g, canvas) {
     const all = rec.chunks.slice(-12);
@@ -334,19 +399,15 @@
   }
   async function stopRec() {
     if (!rec.active) return;
-    rec.active = false;
-    clearInterval(rec.timer);
-    rec.proc.disconnect();
-    rec.stream.getTracks().forEach((t) => t.stop());
-    await rec.ctx.close();
-    $('#mic').classList.remove('rec');
-    $('#rec').style.setProperty('--lvl', 0);
+    if (rec.phase === 'check') { cancelRec(); $('#recstate').textContent = 'Отменено. Нажмите, чтобы начать'; return; }
+    cancelRec();
+    if (!$('#recstate')) return; // ушли с экрана: запись просто отбрасываем
     $('#recstate').textContent = 'Обрабатываю запись…';
     const total = rec.chunks.reduce((n, c) => n + c.length, 0);
     const all = new Float32Array(total);
     let o = 0;
     for (const c of rec.chunks) { all.set(c, o); o += c.length; }
-    await analyze(encodeWav(downsample(all, rec.rate, 16000), 16000), 'audio/wav');
+    await analyze(encodeWav(downsample(all, rec.rate, 16000), 16000), 'audio/wav', true);
   }
   function downsample(buf, from, to) {
     if (from === to) return buf;
@@ -371,19 +432,20 @@
     for (let i = 0; i < samples.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
     return buf;
   }
-  async function analyze(body, type) {
+  async function analyze(body, type, fromMic) {
     try {
       const r = await fetch('/api/cough/analyze', { method: 'POST', headers: { 'content-type': type }, body });
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail || 'Ошибка анализа');
       state.cough = j;
+      if (fromMic && rec.bgDb !== null) { j.bg_db = rec.bgDb; j.noisy_room = rec.bgDb > BG.noisy; }
     } catch (e) {
       state.cough = { ok: false, message: 'Не удалось проанализировать запись: ' + e.message };
     }
     $('#recstate').textContent = state.cough.ok ? 'Готово. Можно записать ещё раз.' : 'Запись не удалась. Попробуйте ещё раз.';
     $('#coughout').innerHTML = state.cough.ok
       ? `<div class="notice ok">Найдено примерно <b>${state.cough.n_coughs}</b> ${plural(state.cough.n_coughs, 'кашель', 'кашля', 'кашлей')} за ${state.cough.duration_s.toFixed(1)} с. Качество записи: ${state.cough.quality_label}.</div>`
-      : `<div class="notice bad">${esc(state.cough.message)}</div>`;
+      : `<div class="notice bad">${esc(state.cough.message)}${state.cough.quality === 'too_few' ? ' Нажмите на микрофон, чтобы записать заново.' : ''}</div>`;
     $('#next').textContent = state.cough.ok ? 'Показать результат' : 'Пропустить запись';
   }
 
@@ -391,6 +453,7 @@
   function go(step) {
     state.step = step;
     document.body.dataset.step = step;
+    document.body.dataset.flow = FLOW.includes(step) ? '1' : '';
     render();
     window.scrollTo(0, 0);
   }
@@ -398,9 +461,12 @@
     const y = window.scrollY;
     view.innerHTML = screens[state.step]();
     setProgress();
+    document.querySelectorAll('#tabs .tab').forEach((t) => t.setAttribute('aria-current', t.dataset.tab === (TAB_OF[state.step] || 'check') ? 'page' : 'false'));
     wire(view);
     bind();
+    if (TX.binders[state.step]) TX.binders[state.step]();
     if (keepScroll) window.scrollTo(0, y);
+    if (TX.onRender) TX.onRender(state.step, keepScroll);
   }
   function bind() {
     const s = state.step;
@@ -408,7 +474,7 @@
     const back = $('#back');
     if (back) back.onclick = () => { rec.active && stopRec(); go(order[order.indexOf(s) - 1]); };
     const next = $('#next');
-    if (next) next.onclick = () => {
+    if (next) next.onclick = async () => {
       if (s !== 'cough') {
         const e = validate(s);
         if (e) { $('#err').textContent = e; return; }
@@ -416,10 +482,17 @@
       if (s === 'cough') {
         if (rec.active) return;
         state.result = TynysRisk.assess(state.model, state.answers);
+        if (state.screen && !state.screen.ticket) {
+          next.disabled = true;
+          next.textContent = 'Получаю номер талона…';
+          try { await TX.screenSubmit(); }
+          catch (e) { $('#err').textContent = 'Не удалось получить талон: ' + e.message; next.disabled = false; next.textContent = 'Повторить'; return; }
+        }
       }
       go(order[order.indexOf(s) + 1]);
     };
-    if (s === 'intro') {
+    if (s === 'intro' && state.screen) TX.bindScreenIntro();
+    else if (s === 'intro') {
       const agree = $('#agree'), start = $('#start');
       agree.onchange = () => (start.disabled = !agree.checked);
       start.onclick = () => go('about');
@@ -434,7 +507,15 @@
       };
     }
     if (s === 'result') {
-      $('#again').onclick = () => { state.cough = null; state.result = null; state.saved = null; go('intro'); };
+      if (TX.user && !state.screen) TX.api('/api/me/check', { json: { zone: state.result.zone, probability: state.result.probability } }).then(() => TX.loadUser()).catch(() => {});
+      $('#again').onclick = () => {
+        state.cough = null; state.result = null; state.saved = null;
+        if (state.screen) { // общий телефон на осмотре: следующему человеку чистая анкета
+          state.screen.ticket = null;
+          state.answers = { sex: '', smoking: '', cough: null, phlegm: null, wheeze: null, dyspnea: null, asthma: null, dust: '', stove: null, bronchitis: null };
+        }
+        go('intro');
+      };
       const consent = $('#consent'), save = $('#save');
       if (consent) {
         consent.onchange = () => (save.disabled = !consent.checked);
@@ -473,8 +554,30 @@
       view.innerHTML = '<div class="notice bad">Не удалось загрузить модель. Обновите страницу.</div>';
       return;
     }
+    TX.state = state; TX.go = go; TX.render = render;
+    const screenToken = new URLSearchParams(location.search).get('s');
+    if (screenToken) {
+      try {
+        const info = await TX.api('/api/screen/' + encodeURIComponent(screenToken));
+        state.screen = { token: screenToken, name: info.name, active: info.active, ticket: null };
+        document.body.dataset.mode = 'screen';
+      } catch (e) {
+        view.innerHTML = `<div class="notice bad">${e.status === 404 ? 'Ссылка на осмотр не найдена. Спросите у медработника новую.' : 'Нет связи с сервером. Обновите страницу.'}</div>`;
+        return;
+      }
+    }
+    document.querySelectorAll('#tabs .tab').forEach((t) => (t.onclick = () => {
+      if (rec.active) return;
+      const k = t.dataset.tab;
+      go(k === 'check' ? (state.result ? 'result' : 'intro') : k);
+    }));
+    await TX.loadUser();
+    TX.initI18n();
+    $('#gear').onclick = () => { if (!rec.active) go('settings'); };
+    TX.syncNight && TX.syncNight();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     render();
+    if (TX.hideSplash) TX.hideSplash();
   }
   window.__tynys = { state, go }; // для проверки интерфейса
   init();
