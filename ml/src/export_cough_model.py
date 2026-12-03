@@ -29,6 +29,7 @@ SPECS = {
     'hgb_proxy_cos': ('hgb', 1, 'both'),
     'hgb_v2_proxy_cos': ('hgb', 2, 'both'),
     'hgb_v2_proxy': ('hgb', 2, 'proxy'),
+    'lr_feats': ('lr', 1, 'both'),
 }
 
 
@@ -42,7 +43,8 @@ def main(name):
     if data == 'both':
         mask |= (ev.split == 'train') & (ev.y >= 0) & (ev.dataset == 'coswara')
     XX = X2 if ver == 2 else X
-    clf = ce.fit_hgb(XX[mask.values], ev.y[mask].values)
+    fit = ce.fit_hgb if kind == 'hgb' else ce.fit_lr
+    clf = fit(XX[mask.values], ev.y[mask].values)
     rep = json.load(open(os.path.join(ce.REPORTS, 'cough_experiments.json'), encoding='utf-8'))
     r = rep['results'][name]
     out = {

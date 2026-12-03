@@ -237,6 +237,13 @@ def cluster_boot(y, s, groups, n, rng):
     return q(aucs), q(aps)
 
 
+def thr_sens(y, s, min_sens):
+    """Наибольший порог, при котором чувствительность на validation не ниже min_sens (правило задано до просмотра test)."""
+    pos = np.sort(s[y == 1])
+    k = int(np.floor((1 - min_sens) * len(pos)))
+    return float(pos[k]) if len(pos) else 0.5
+
+
 def platt(s, y):
     lr = LogisticRegression(C=1e4, max_iter=2000).fit(s.reshape(-1, 1), y)
     return lambda z: lr.predict_proba(np.asarray(z).reshape(-1, 1))[:, 1]
@@ -335,12 +342,22 @@ def main():
         'epfl': labelled & (rec.dataset == 'epfl'),
     }
     y_all = rec.label.values
+    # вторая рабочая точка (заранее заданное правило из конфига): чувствительность на validation >= sens_min.
+    # Для приложения пропуск кашля хуже лишнего срабатывания: человека просят перезаписать звук.
+    op = CFG.get('high_sensitivity_point')
+    if op:
+        for name in list(p):
+            if name in fitted or name == 'panns_zero':
+                p[name + '@s' + str(int(op['sens_min'] * 100))] = p[name]
+                fver[name + '@s' + str(int(op['sens_min'] * 100))] = fver.get(name, 1)
     scores = {}
     for name, pe in p.items():
         s = record_scores(ev, rec, pe)
         scores[name] = s
         thr = fixed_thr.get(name)
-        if thr is None:
+        if thr is None and '@s' in name:
+            thr = thr_sens(y_all[val.values], s[val.values], op['sens_min'])
+        elif thr is None:
             thr = youden(y_all[val.values], s[val.values])
         thr_used[name] = thr
         cal = platt(s[val.values], y_all[val.values]) if name != 'energy' else None
@@ -364,6 +381,8 @@ def main():
         pred = s >= thr_used[name]
         d = rec[tmask].assign(pred=pred[tmask.values])
         d['grp'] = d.dataset + ':' + d.kind.astype(str)
+        cc = d.dataset == 'cough_copd'  # Cough-COPD: отдельно кашель людей из папки COPD и Healthy
+        d.loc[cc, 'grp'] = 'cough_copd:cough ' + d.loc[cc, 'subkind'].astype(str)
         breakdown[name] = d.groupby('grp').pred.agg(['mean', 'size']).to_dict('index')
     # короткие записи и шум (по всем test-записям с метками)
     tl = (rec.split == 'test') & labelled
@@ -422,11 +441,17 @@ NAMES = {'prod': 'Текущая модель (prod, файл в app/server)', '
          'hgb_v2_proxy_cos': 'Бустинг, признаки v2 + Coswara train'}
 
 
+def nm(name):
+    base, _, op = name.partition('@s')
+    s = NAMES.get(base, base)
+    return s + (f' [порог: чувствительность на val ≥ {op}%]' if op else '')
+
+
 def write_report(out):
     R = out['results']
     L = ['# Эксперименты: детектор кашля (задачи A и B)\n',
          '*Создан скриптом `ml/src/cough_experiments.py`. Здесь только «кашель / не кашель» и подсчёт кашлей. О ХОБЛ эти числа ничего не говорят.*\n',
-         'Порог каждой модели (кроме prod и энергии) выбран на validation (COUGHVID золото, половина + Coswara val), test не использовался. '
+         'Порог каждой модели (кроме prod и энергии) выбран на validation (COUGHVID золото, половина + Coswara val), test не использовался: основной по индексу Юдена, второй (строки с пометкой «чувствительность на val ≥ 95%») по заранее заданному правилу из конфига. '
          'В скобках 95% интервалы: для чувствительности/специфичности/точности — Уилсон, для AUC — бутстрэп по людям/исходным записям.\n']
     for tname in R['prod']['test']:
         L.append(f'## Test: {tname}\n')
@@ -435,9 +460,9 @@ def write_report(out):
         for name, r in R.items():
             t = r['test'].get(tname)
             if t is None:
-                L.append(f'| {NAMES.get(name, name)} | — | не оцениваем (золото было в обучении) | | | | | | |')
+                L.append(f'| {nm(name)} | — | не оцениваем (золото было в обучении) | | | | | | |')
                 continue
-            L.append(f"| {NAMES.get(name, name)} | {t['n_pos']} / {t['n_neg']} | {fmt(t.get('roc_auc'), False)}{ci(t.get('roc_auc_ci'), False)} | "
+            L.append(f"| {nm(name)} | {t['n_pos']} / {t['n_neg']} | {fmt(t.get('roc_auc'), False)}{ci(t.get('roc_auc_ci'), False)} | "
                      f"{fmt(t.get('pr_auc'), False)}{ci(t.get('pr_auc_ci'), False)} | {fmt(t['sens'])}{ci(t['sens_ci'])} | {fmt(t['spec'])}{ci(t['spec_ci'])} | "
                      f"{fmt(t['precision'])}{ci(t['prec_ci'])} | {fmt(t.get('brier'), False)} | {fmt(t.get('ece'), False)} |")
         L.append('')
@@ -445,10 +470,10 @@ def write_report(out):
     L.append('| Модель | Порог по событию |')
     L.append('|---|---|')
     for name, r in R.items():
-        L.append(f"| {NAMES.get(name, name)} | {r['threshold']:.3f} |")
+        L.append(f"| {nm(name)} | {r['threshold']:.3f} |")
     L.append('\n## Доля записей, где «найден кашель», по типам звука (test)\n')
     groups = sorted({g for n in R for g in out['breakdown'][n]})
-    L.append('| Тип звука | n | ' + ' | '.join(NAMES.get(n, n).split(' (')[0] for n in R) + ' |')
+    L.append('| Тип звука | n | ' + ' | '.join(nm(n).split(' (')[0] for n in R) + ' |')
     L.append('|---|---|' + '---|' * len(R))
     for g in groups:
         nn = out['breakdown']['prod'].get(g, {}).get('size', '')
@@ -457,7 +482,7 @@ def write_report(out):
     for key, title in (('dur', 'длительности записи'), ('snr', 'отношению сигнал/шум (оценка по огибающей)')):
         L.append(f'## Доля «найден кашель» по {title} (все test-записи с метками)\n')
         ks = sorted({k for n in R for k in out['breakdown'][f'{n}|{key}']})
-        L.append('| Группа | ' + ' | '.join(NAMES.get(n, n).split(' (')[0] for n in R) + ' |')
+        L.append('| Группа | ' + ' | '.join(nm(n).split(' (')[0] for n in R) + ' |')
         L.append('|---|' + '---|' * len(R))
         for k in ks:
             L.append(f'| {k} | ' + ' | '.join(fmt(out['breakdown'][f'{n}|{key}'].get(k)) for n in R) + ' |')
@@ -468,7 +493,7 @@ def write_report(out):
     for name, c in out['counting'].items():
         if not c:
             continue
-        L.append(f"| {NAMES.get(name, name)} | {c['true_total']} | {c['pred_total']} | {c['count_ratio']:.2f} | {c['mae_per_record']:.1f} | {c['mean_signed_error']:+.1f} | "
+        L.append(f"| {nm(name)} | {c['true_total']} | {c['pred_total']} | {c['count_ratio']:.2f} | {c['mae_per_record']:.1f} | {c['mean_signed_error']:+.1f} | "
                  f"{fmt(c['event_recall'])} | {fmt(c['event_precision'])} | {fmt(c['merged_share'])} |")
     L.append('')
     L.append('Эксперимент: число кашлей = сумма «толчков» внутри найденных событий (`audio.count_bursts`), вместо «одно событие = один кашель».\n')
@@ -476,7 +501,7 @@ def write_report(out):
     L.append('|---|---|---|---|---|---|')
     for name, c in out['counting'].items():
         if c and 'burst_total' in c:
-            L.append(f"| {NAMES.get(name, name)} | {c['true_total']} | {c['burst_total']} | {c['burst_ratio']:.2f} | {c['burst_mae_per_record']:.1f} | {c['burst_mean_signed_error']:+.1f} |")
+            L.append(f"| {nm(name)} | {c['true_total']} | {c['burst_total']} | {c['burst_ratio']:.2f} | {c['burst_mae_per_record']:.1f} | {c['burst_mean_signed_error']:+.1f} |")
     L.append('')
     info = out['info']
     L.append('## Размеры выборок\n')
