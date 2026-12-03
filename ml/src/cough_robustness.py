@@ -8,7 +8,7 @@
 - длина записи: первые 2 и 4 секунды.
 Сравниваем модели из аргументов (по умолчанию текущий файл app/server/cough_detector.joblib и кандидат).
 
-Запуск: .venv/bin/python src/cough_robustness.py [путь_к_модели ...]
+Запуск: .venv/bin/python src/cough_robustness.py [путь_к_модели | panns_zero ...]
 Выход: reports/cough_robustness.md, reports/cough_robustness.json
 """
 import glob
@@ -39,6 +39,33 @@ def mix(x, noise, snr_db):
     ps = np.mean(audio.remove_dc(x) ** 2) + 1e-12
     pn = np.mean(noise ** 2) + 1e-12
     return (x + noise * np.sqrt(ps / (pn * 10 ** (snr_db / 10)))).astype(np.float32)
+
+
+class PannsZero:
+    """PANNs CNN14 без дообучения: события ищет тот же audio.find_events, «кашель» = вероятность класса AudioSet Cough
+    в окне 1,5 с вокруг события ≥ порога, выбранного на validation в cough_experiments.json. Только для проверки."""
+
+    def __init__(self):
+        import torch
+        import cough_panns as cp
+        torch.set_num_threads(4)  # бустингу хватает одного потока (OMP_NUM_THREADS=1), PANNs берёт 4
+        self.torch, self.cp = torch, cp
+        self.model = cp.load_model()
+        rep = json.load(open(os.path.join(ROOT, 'reports', 'cough_experiments.json'), encoding='utf-8'))
+        self.thr = float(rep['results']['panns_zero']['threshold'])
+
+    def analyze(self, x):
+        if len(x) / audio.SR < 1.0:
+            return {'n_coughs': 0}
+        x = audio.remove_dc(x)
+        events, _ = audio.find_events(x)
+        events = [e for e in events if e.t1 - e.t0 <= 1.5]
+        if not events:
+            return {'n_coughs': 0}
+        with self.torch.no_grad():
+            seg = np.stack([self.cp.seg_fixed(x, e.t0, e.t1) for e in events])
+            p = self.model(self.torch.from_numpy(seg).float())['clipwise_output'][:, self.cp.CLASSES['cough']].numpy()
+        return {'n_coughs': int((p >= self.thr).sum())}
 
 
 def conditions(noises):
@@ -72,13 +99,14 @@ def main(model_paths):
     for ru, cat in esc.items():
         fs = meta[meta.category == cat].filename.tolist()[:8]
         noises[ru] = np.concatenate([decode(os.path.join(RAW, 'esc50', 'audio', f)) for f in fs])
-    models = {os.path.basename(p): joblib.load(p) for p in model_paths}
+    models = {os.path.basename(p): (PannsZero() if p == 'panns_zero' else joblib.load(p)) for p in model_paths}
     rows = []
     for cname, fn in conditions(noises):
         for mname, m in models.items():
-            audio._model = m  # analyze() берёт модель отсюда
+            audio._model = None if isinstance(m, PannsZero) else m  # analyze() берёт модель отсюда
+            run = m.analyze if isinstance(m, PannsZero) else audio.analyze
             for pid, kind, y, x in clips:
-                r = audio.analyze(fn(x))
+                r = run(fn(x))
                 rows.append({'condition': cname, 'model': mname, 'kind': kind, 'y': y, 'n': r['n_coughs'], 'found': int(r['n_coughs'] > 0)})
         print('готово:', cname, flush=True)
     audio._model = None

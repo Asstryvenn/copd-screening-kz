@@ -49,8 +49,10 @@ python3 scripts/download_parallel.py "https://zenodo.org/api/records/3987831/fil
 .venv/bin/python src/cough_external.py       # Coswara, Cough-COPD, ESC-50, EPFL (≈ 45 мин)
 .venv/bin/python src/cough_panns.py          # эмбеддинги PANNs CNN14 (долго на CPU)
 .venv/bin/python -W ignore src/cough_experiments.py   # reports/cough_experiments.md и .json, splits/*.csv
-.venv/bin/python src/cough_robustness.py ../app/server/cough_detector.joblib data/processed/models/<кандидат>.joblib
+OMP_NUM_THREADS=1 ROBUST_N=100 .venv/bin/python src/cough_robustness.py ../app/server/cough_detector.joblib data/processed/models/lr_feats.joblib data/processed/models/hgb_v2_proxy_cos.joblib panns_zero
 ```
+
+`OMP_NUM_THREADS=1` обязателен для проверки устойчивости: без него бустинг sklearn делит ядра с другими процессами и замедляется в сотни раз (проверено).
 
 Seed, доли разбиения, параметры моделей и правило порога: `configs/cough_experiments.json`.
 Неизменяемый test: `splits/coughvid_gold.csv` (split = test) и `splits/coswara_participants.csv` (split = test);
@@ -61,8 +63,11 @@ Cough-COPD, ESC-50 и EPFL целиком — только test. Скрипт п
 
 ## 4. Выпуск модели в приложение (только после проверки)
 
+Сервер закрепляет numpy 1.26.4, поэтому файл модели собирается в таком же окружении:
+
 ```bash
-cp data/processed/models/<кандидат>.joblib ../app/server/cough_detector.joblib
+/tmp/venv_app/bin/python src/export_cough_model.py lr_feats      # см. описание в начале скрипта
+cp data/processed/models/release_<кандидат>.joblib ../app/server/cough_detector.joblib
 cd .. && ml/.venv/bin/python -m pytest app/tests -q
 ```
 Откат: `git checkout <коммит> -- app/server/cough_detector.joblib` (старый файл без `feature_version` работает как раньше).

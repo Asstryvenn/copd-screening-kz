@@ -17,6 +17,11 @@
    "cough-heavy": 0.94,
    "counting-normal": 0.10204081632653061
   },
+  "исходная запись|panns_zero": {
+   "breathing-deep": 0.05,
+   "cough-heavy": 0.92,
+   "counting-normal": 0.0
+  },
   "только первые 2 с|cough_detector.joblib": {
    "breathing-deep": 0.17,
    "cough-heavy": 0.81,
@@ -31,6 +36,11 @@
    "breathing-deep": 0.04,
    "cough-heavy": 0.81,
    "counting-normal": 0.061224489795918366
+  },
+  "только первые 2 с|panns_zero": {
+   "breathing-deep": 0.02,
+   "cough-heavy": 0.63,
+   "counting-normal": 0.0
   },
   "только первые 4 с|cough_detector.joblib": {
    "breathing-deep": 0.19,
@@ -47,6 +57,11 @@
    "cough-heavy": 0.92,
    "counting-normal": 0.08163265306122448
   },
+  "только первые 4 с|panns_zero": {
+   "breathing-deep": 0.04,
+   "cough-heavy": 0.87,
+   "counting-normal": 0.0
+  },
   "усиление ×0.05|cough_detector.joblib": {
    "breathing-deep": 0.0,
    "cough-heavy": 0.2,
@@ -61,6 +76,11 @@
    "breathing-deep": 0.01,
    "cough-heavy": 0.19,
    "counting-normal": 0.01020408163265306
+  },
+  "усиление ×0.05|panns_zero": {
+   "breathing-deep": 0.01,
+   "cough-heavy": 0.88,
+   "counting-normal": 0.0
   },
   "усиление ×0.2|cough_detector.joblib": {
    "breathing-deep": 0.04,
@@ -77,6 +97,11 @@
    "cough-heavy": 0.73,
    "counting-normal": 0.01020408163265306
   },
+  "усиление ×0.2|panns_zero": {
+   "breathing-deep": 0.01,
+   "cough-heavy": 0.9,
+   "counting-normal": 0.0
+  },
   "усиление ×3.0|cough_detector.joblib": {
    "breathing-deep": 0.46,
    "cough-heavy": 0.96,
@@ -91,6 +116,11 @@
    "breathing-deep": 0.22,
    "cough-heavy": 0.97,
    "counting-normal": 0.40816326530612246
+  },
+  "усиление ×3.0|panns_zero": {
+   "breathing-deep": 0.09,
+   "cough-heavy": 0.9,
+   "counting-normal": 0.0
   },
   "шум «белый», SNR 10 дБ|cough_detector.joblib": {
    "breathing-deep": 0.08,
@@ -107,6 +137,11 @@
    "cough-heavy": 0.59,
    "counting-normal": 0.02040816326530612
   },
+  "шум «белый», SNR 10 дБ|panns_zero": {
+   "breathing-deep": 0.05,
+   "cough-heavy": 0.85,
+   "counting-normal": 0.0
+  },
   "шум «белый», SNR 20 дБ|cough_detector.joblib": {
    "breathing-deep": 0.15,
    "cough-heavy": 0.74,
@@ -121,6 +156,11 @@
    "breathing-deep": 0.04,
    "cough-heavy": 0.77,
    "counting-normal": 0.01020408163265306
+  },
+  "шум «белый», SNR 20 дБ|panns_zero": {
+   "breathing-deep": 0.1,
+   "cough-heavy": 0.93,
+   "counting-normal": 0.0
   },
   "шум «белый», SNR 5 дБ|cough_detector.joblib": {
    "breathing-deep": 0.03,
@@ -137,6 +177,11 @@
    "cough-heavy": 0.31,
    "counting-normal": 0.02040816326530612
   },
+  "шум «белый», SNR 5 дБ|panns_zero": {
+   "breathing-deep": 0.03,
+   "cough-heavy": 0.74,
+   "counting-normal": 0.0
+  },
   "шум «дождь», SNR 10 дБ|cough_detector.joblib": {
    "breathing-deep": 0.11,
    "cough-heavy": 0.44,
@@ -151,6 +196,11 @@
    "breathing-deep": 0.02,
    "cough-heavy": 0.52,
    "counting-normal": 0.030612244897959183
+  },
+  "шум «дождь», SNR 10 дБ|panns_zero": {
+   "breathing-deep": 0.02,
+   "cough-heavy": 0.8,
+   "counting-normal": 0.0
   },
   "шум «дождь», SNR 20 дБ|cough_detector.joblib": {
    "breathing-deep": 0.17,
@@ -167,6 +217,11 @@
    "cough-heavy": 0.76,
    "counting-normal": 0.01020408163265306
   },
+  "шум «дождь», SNR 20 дБ|panns_zero": {
+   "breathing-deep": 0.05,
+   "cough-heavy": 0.93,
+   "counting-normal": 0.0
+  },
   "шум «дождь», SNR 5 дБ|cough_detector.joblib": {
    "breathing-deep": 0.03,
    "cough-heavy": 0.15,
@@ -181,6 +236,11 @@
    "breathing-deep": 0.02,
    "cough-heavy": 0.29,
    "counting-normal": 0.030612244897959183
+  },
+  "шум «дождь», SNR 5 дБ|panns_zero": {
+   "breathing-deep": 0.01,
+   "cough-heavy": 0.63,
+   "counting-normal": 0.0
   },
   "шум «клавиатура», SNR 10 дБ|cough_detector.joblib": {
    "breathing-deep": 0.22,
@@ -197,6 +257,11 @@
    "cough-heavy": 0.8,
    "counting-normal": 0.1836734693877551
   },
+  "шум «клавиатура», SNR 10 дБ|panns_zero": {
+   "breathing-deep": 0.01,
+   "cough-heavy": 0.71,
+   "counting-normal": 0.0
+  },
   "шум «клавиатура», SNR 20 дБ|cough_detector.joblib": {
    "breathing-deep": 0.23,
    "cough-heavy": 0.89,
@@ -211,6 +276,11 @@
    "breathing-deep": 0.06,
    "cough-heavy": 0.86,
    "counting-normal": 0.030612244897959183
+  },
+  "шум «клавиатура», SNR 20 дБ|panns_zero": {
+   "breathing-deep": 0.02,
+   "cough-heavy": 0.87,
+   "counting-normal": 0.0
   },
   "шум «клавиатура», SNR 5 дБ|cough_detector.joblib": {
    "breathing-deep": 0.17,
@@ -227,6 +297,11 @@
    "cough-heavy": 0.65,
    "counting-normal": 0.3469387755102041
   },
+  "шум «клавиатура», SNR 5 дБ|panns_zero": {
+   "breathing-deep": 0.01,
+   "cough-heavy": 0.49,
+   "counting-normal": 0.0
+  },
   "шум «пылесос», SNR 10 дБ|cough_detector.joblib": {
    "breathing-deep": 0.15,
    "cough-heavy": 0.51,
@@ -241,6 +316,11 @@
    "breathing-deep": 0.06,
    "cough-heavy": 0.83,
    "counting-normal": 0.061224489795918366
+  },
+  "шум «пылесос», SNR 10 дБ|panns_zero": {
+   "breathing-deep": 0.04,
+   "cough-heavy": 0.82,
+   "counting-normal": 0.0
   },
   "шум «пылесос», SNR 20 дБ|cough_detector.joblib": {
    "breathing-deep": 0.17,
@@ -257,6 +337,11 @@
    "cough-heavy": 0.89,
    "counting-normal": 0.01020408163265306
   },
+  "шум «пылесос», SNR 20 дБ|panns_zero": {
+   "breathing-deep": 0.07,
+   "cough-heavy": 0.93,
+   "counting-normal": 0.0
+  },
   "шум «пылесос», SNR 5 дБ|cough_detector.joblib": {
    "breathing-deep": 0.07,
    "cough-heavy": 0.31,
@@ -271,6 +356,11 @@
    "breathing-deep": 0.07,
    "cough-heavy": 0.74,
    "counting-normal": 0.05102040816326531
+  },
+  "шум «пылесос», SNR 5 дБ|panns_zero": {
+   "breathing-deep": 0.04,
+   "cough-heavy": 0.72,
+   "counting-normal": 0.0
   }
  }
 }
