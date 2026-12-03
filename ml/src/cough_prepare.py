@@ -67,13 +67,14 @@ def process(args):
         x = decode(path)
         if len(x) < audio.SR:
             return uuid, None
+        x = audio.remove_dc(x)
         events, info = audio.find_events(x)
+        events = [ev for ev in events if int(ev.t1 * audio.SR) - int(ev.t0 * audio.SR) >= int(0.06 * audio.SR)]
         rows = []
-        for ev in events:
-            seg = x[int(ev.t0 * audio.SR): int(ev.t1 * audio.SR)]
-            if len(seg) < int(0.06 * audio.SR):
-                continue
-            rows.append((ev.t0, ev.t1, ev.peak, audio.event_features(seg)))
+        if events:
+            f1 = audio.event_matrix(x, events, info, 1)  # версия 1: как у модели до декабря 2026
+            f2 = audio.event_matrix(x, events, info, 2)  # версия 2: с выравниванием громкости
+            rows = [(ev.t0, ev.t1, ev.peak, a, b) for ev, a, b in zip(events, f1, f2)]
         return uuid, {'events': rows, 'info': info}
     except Exception as e:  # noqa: BLE001
         return uuid, None
@@ -124,17 +125,19 @@ def main():
             if i % 500 == 0:
                 print(f'обработано {i} из {len(tasks)}', flush=True)
 
-    ev_rows, ev_meta, rec_rows = [], [], []
+    ev_rows, ev_rows2, ev_meta, rec_rows = [], [], [], []
     lab = sel.set_index('uuid')
-    for uuid, r in res:
+    for uuid, r in sorted(res, key=lambda t: t[0]):  # фиксированный порядок: результат не зависит от порядка процессов
         if r is None:
             continue
         row = lab.loc[uuid]
         rec_rows.append({'uuid': uuid, 'set': row.set, 'label': int(row.label), 'n_events': len(r['events']), 'snr_db': r['info']['snr_db'], 'duration_s': r['info']['duration_s'], 'cough_detected': row.get('cough_detected')})
-        for k, (t0, t1, peak, f) in enumerate(r['events']):
+        for k, (t0, t1, peak, f, f2) in enumerate(r['events']):
             ev_rows.append(f)
+            ev_rows2.append(f2)
             ev_meta.append((uuid, k, t0, t1, peak))
     X = np.vstack(ev_rows)
+    np.save(os.path.join(OUT, 'cough_X_v2.npy'), np.vstack(ev_rows2))
     meta_ev = pd.DataFrame(ev_meta, columns=['uuid', 'k', 't0', 't1', 'peak'])
     rec = pd.DataFrame(rec_rows)
     meta_ev = meta_ev.merge(rec[['uuid', 'set', 'label']], on='uuid')

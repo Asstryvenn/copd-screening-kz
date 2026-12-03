@@ -63,6 +63,13 @@ def resample(x: np.ndarray, sr: int, to: int) -> np.ndarray:
 
 
 # ---------- огибающая и события ----------
+def remove_dc(x: np.ndarray) -> np.ndarray:
+    """Убирает постоянную составляющую (среднее значение сигнала)."""
+    if not len(x):
+        return x
+    return (x - np.float32(np.mean(x))).astype(np.float32, copy=False)
+
+
 def rms_envelope(x: np.ndarray, frame: int = 400, hop: int = HOP) -> np.ndarray:
     if len(x) < frame:
         x = np.pad(x, (0, frame - len(x)))
@@ -81,6 +88,10 @@ class Event:
 
 def find_events(x: np.ndarray, sr: int = SR, min_ms: int = 70, max_ms: int = 1500, gap_ms: int = 180) -> tuple[list[Event], dict]:
     """Ищет всплески энергии. Возвращает события и сведения об уровне шума."""
+    # Постоянный сдвиг (DC offset) у некоторых микрофонов принимался за шум: огибающая не опускалась
+    # ниже сдвига, и кашель не находился вовсе (проверено на наборе EPFL, сдвиг около -0,057).
+    # Для записей без сдвига (COUGHVID, Coswara: |среднее| < 0,001) это ничего не меняет.
+    x = remove_dc(x)
     env = rms_envelope(x)
     hop_s = HOP / sr
     noise = float(np.percentile(env, 20)) + 1e-9
@@ -112,6 +123,24 @@ def find_events(x: np.ndarray, sr: int = SR, min_ms: int = 70, max_ms: int = 150
         out.append(Event(t0=t0, t1=t1, peak=float(env[a : b + 1].max()), prob=None))
     # слишком длинные участки (речь, шум) оставляем: детектор их, скорее всего, отвергнет, но помечаем длительность
     return out, info
+
+
+def count_bursts(seg: np.ndarray, sr: int = SR, min_gap_s: float = 0.2, rel: float = 0.35, prom: float = 0.3) -> int:
+    """Сколько отдельных кашлевых толчков внутри одного события (ЭКСПЕРИМЕНТ, задача B).
+
+    find_events склеивает звуки ближе 180 мс, поэтому серия кашлей «кхе-кхе-кхе» становится одним событием.
+    Считаем пики огибающей выше rel·максимума, отстоящие друг от друга не меньше min_gap_s и с заметным провалом
+    между ними (prominence ≥ prom·максимума). Проверено только на наборе EPFL (см. ml/reports/cough_experiments.md);
+    в приложении по умолчанию не используется.
+    """
+    from scipy.signal import find_peaks
+
+    env = rms_envelope(seg - np.mean(seg), frame=320, hop=80)
+    if not len(env) or env.max() <= 0:
+        return 1
+    m = float(env.max())
+    peaks, _ = find_peaks(env, height=rel * m, distance=max(1, int(min_gap_s * sr / 80)), prominence=prom * m)
+    return max(1, int(len(peaks)))
 
 
 # ---------- признаки события ----------
@@ -195,6 +224,26 @@ def event_features(x: np.ndarray, sr: int = SR) -> np.ndarray:
     return feats.astype(np.float32)
 
 
+# ---------- уровень громкости (версия признаков 2) ----------
+# Версия 1 (модель до декабря 2026): признаки считаются по сырому сигналу. Часть признаков (пик, RMS,
+# логарифмы энергий в мел-полосах) зависит от громкости, поэтому тихий микрофон или большое расстояние
+# «прятали» кашель (проверено: набор EPFL и опыт с изменением усиления, см. ml/reports/cough_experiments.md).
+# Версия 2: перед признаками запись приводится к одному уровню по 99,5-му процентилю огибающей.
+# Какая версия нужна, записано в файле модели ('feature_version'); старый файл работает как раньше.
+LEVEL_TARGET = 0.1
+
+
+def normalize_level(x: np.ndarray, info: dict) -> np.ndarray:
+    peak = max(float(info.get('peak', 0.0)), 1e-3)
+    return (x * (LEVEL_TARGET / peak)).astype(np.float32)
+
+
+def event_matrix(x: np.ndarray, events: list, info: dict, version: int = 1) -> np.ndarray:
+    """Признаки всех событий записи одной матрицей (тот же код при обучении и на сервере)."""
+    xx = normalize_level(x, info) if version >= 2 else x
+    return np.vstack([event_features(xx[int(e.t0 * SR): int(e.t1 * SR)]) for e in events])
+
+
 # ---------- детектор ----------
 MODEL_PATH = os.path.join(os.path.dirname(__file__), 'cough_detector.joblib')
 _model = None
@@ -216,21 +265,18 @@ def analyze(x: np.ndarray) -> dict:
     dur = len(x) / SR
     if dur < 1.0:
         return _result(False, 0, dur, 'too_short', 'Запись слишком короткая. Запишите 5–15 секунд.', [], {})
-    clipping = float(np.mean(np.abs(x) > 0.99))
+    clipping = float(np.mean(np.abs(x) > 0.99))  # до удаления сдвига: важна настоящая амплитуда
+    x = remove_dc(x)
     events, info = find_events(x)
     if not events:
         q = 'too_quiet' if info['peak'] < 0.004 else 'no_events'
         msg = 'Не слышно звука. Поднесите телефон ближе и покашляйте громче.' if q == 'too_quiet' else 'Не удалось выделить кашель на фоне шума. Запишите в тишине, ближе к микрофону.'
         return _result(False, 0, dur, q, msg, [], info)
     model = load_detector()
-    probs = []
-    for ev in events:
-        seg = x[int(ev.t0 * SR): int(ev.t1 * SR)]
-        if model is None:
-            ev.prob = None
-        else:
-            ev.prob = float(model['clf'].predict_proba(event_features(seg)[None, :])[0, 1])
-        probs.append(ev.prob)
+    if model is not None:
+        feats = event_matrix(x, events, info, int(model.get('feature_version', 1)))
+        for ev, p in zip(events, model['clf'].predict_proba(feats)[:, 1]):
+            ev.prob = float(p)
     thr = model['threshold'] if model else None
     if model is None:
         coughs = [e for e in events if (e.t1 - e.t0) <= 1.0]

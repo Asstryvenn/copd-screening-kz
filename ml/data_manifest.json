@@ -1,0 +1,10 @@
+{
+  "note": "Версии внешних данных, на которых получены отчёты 3 декабря 2026. Сами данные в Git не входят.",
+  "nhanes": {"source": "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/{2007,2009,2011}/DataFiles/", "files": "DEMO SPX SMQ RDQ CDQ BMX MCQ × E,F,G (21 файл)", "license": "public domain (CDC)"},
+  "coughvid": {"zenodo": "7024894", "file": "public_dataset_v3.zip", "bytes": 2297542075, "md5": "7c6cdf184748a2600538c331ba0ba718", "license": "CC BY 4.0"},
+  "coswara": {"source": "https://github.com/iiscleap/Coswara-Data (raw.githubusercontent.com, ветка master)", "batches": ["20200415", "20200416", "20200502", "20210406", "20210816", "20220116"], "participants": 802, "annotations": "annotations/*_labels.csv", "license": "CC BY 4.0"},
+  "cough_copd": {"zenodo": "14881818", "file": "Cough-COPD(CC).rar", "bytes": 549073159, "md5": "63094082465da311b478951fdf882853", "license": "CC BY 4.0", "use": "только внешний тест задачи A; метки ХОБЛ не используются"},
+  "epfl_cough": {"zenodo": "7562332", "file": "public_dataset.zip", "bytes": 852406950, "md5": "37419b515b29ed6115bcb9ac422eb4a3", "license": "CC BY 4.0"},
+  "esc50": {"source": "https://github.com/karolpiczak/ESC-50", "classes": 18, "clips": 720, "license": "CC BY-NC 3.0 (только проверка)"},
+  "panns_cnn14_16k": {"zenodo": "3987831", "file": "Cnn14_16k_mAP=0.438.pth", "md5": "362fc5ff18f1d6ad2f6d464b45893f2c", "license": "CC BY 4.0"}
+}

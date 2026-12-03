@@ -1,0 +1,10 @@
+# Окружение для ml/ (проверено на Python 3.13, 3 декабря 2026). Для приложения — корневой requirements.txt.
+numpy>=1.26,<2.3
+scipy>=1.13
+pandas>=2.2,<2.4
+scikit-learn==1.6.1   # тот же, что в requirements.txt приложения: файлы joblib переносимы только внутри версии
+joblib>=1.4
+soundfile>=0.12
+pyreadstat>=1.2
+# необязательно, только для PANNs (src/cough_panns.py):
+# torch (CPU, https://download.pytorch.org/whl/cpu), panns_inference, torchlibrosa

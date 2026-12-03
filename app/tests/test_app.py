@@ -126,3 +126,16 @@ def test_analyze_accepts_other_formats_via_ffmpeg(tmp_path):
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav), str(ogg)], check=True)
     r = client.post('/api/cough/analyze', content=ogg.read_bytes(), headers={'content-type': 'audio/ogg'})
     assert r.status_code == 200 and r.json()['n_coughs'] == 3
+
+
+def test_dc_offset_does_not_hide_coughs():
+    """Постоянный сдвиг сигнала (бывает у некоторых микрофонов) не должен прятать кашель.
+    До исправления find_events считал сдвиг шумом и не находил ни одного события."""
+    from app.server import audio
+    x = fake_coughs([1.0, 3.0, 5.5]) * 0.2  # тихий кашель, сдвиг сравним с громкостью (как в наборе EPFL)
+    base = audio.find_events(x)[0]
+    shifted = audio.find_events(x - 0.06)[0]
+    assert len(base) == 3
+    assert len(shifted) == len(base)
+    r = client.post('/api/cough/analyze', content=wav_bytes(x - 0.06), headers={'content-type': 'audio/wav'}).json()
+    assert len(r['events']) == 3

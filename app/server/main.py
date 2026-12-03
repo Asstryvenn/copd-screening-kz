@@ -92,7 +92,7 @@ def check_min_coughs(res: dict, x) -> dict:
     res['min_coughs'] = screening.MIN_COUGHS
     res['enough_coughs'] = n >= screening.MIN_COUGHS
     if len(x):
-        floor = float(np.percentile(audio.rms_envelope(x), 20))
+        floor = float(np.percentile(audio.rms_envelope(audio.remove_dc(x)), 20))
         res['noise_dbfs'] = round(20 * float(np.log10(floor + 1e-9)), 1)
     if res.get('ok') and n < screening.MIN_COUGHS:
         res['ok'] = False
