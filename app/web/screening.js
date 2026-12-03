@@ -3,7 +3,9 @@
   const TX = window.TX;
   const { $, esc } = TX;
   const ZN = { low: ['низкий', 'ok'], medium: ['средний', 'warn'], high: ['высокий', 'bad'] };
-  const pill = (z) => `<span class="pill ${ZN[z][1]}">${ZN[z][0]}</span>`;
+  // Зоны нет: модель обучена на 40–79 годах, для другого возраста она не применима.
+  const NA_TEXT = 'модель не применима для этого возраста';
+  const pill = (z) => (ZN[z] ? `<span class="pill ${ZN[z][1]}">${ZN[z][0]}</span>` : `<span class="pill">${NA_TEXT}</span>`);
   const linkOf = (token) => `${location.origin}/?s=${encodeURIComponent(token)}`;
   const fmtTime = (ts) => { const d = new Date(ts * 1000); return `${TX.fmtDay(d)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
@@ -37,10 +39,12 @@
 
   TX.ticketBox = () => {
     const t = TX.state.screen.ticket;
+    const na = !t.zone;
     const refer = t.zone !== 'low';
     return `<div class="ticket"><div class="muted small">Ваш номер талона</div><div class="tcode">${esc(t.code)}</div>
       <div class="muted small">${esc(t.campaign)}</div></div>
-      <p>${refer ? '<b>Вас пригласят на спирометрию по этому номеру.</b> Сфотографируйте экран или запишите номер.' : 'Спирометрия по результатам анкеты сейчас не требуется. Номер сохраните на всякий случай.'}</p>
+      <p>${na ? '<b>Модель оценки риска не применима для вашего возраста</b> (она обучена на людях 40–79 лет), поэтому зону риска мы не выдаём. Покажите номер медработнику: решение о спирометрии примет он.'
+        : refer ? '<b>Вас пригласят на спирометрию по этому номеру.</b> Сфотографируйте экран или запишите номер.' : 'Спирометрия по результатам анкеты сейчас не требуется. Номер сохраните на всякий случай.'}</p>
       <p class="muted small">Под номером хранятся только обезличенные ответы и итог. Имени и телефона в базе нет.</p>`;
   };
 
@@ -75,7 +79,7 @@
       $('#clist').innerHTML = campaigns.length
         ? campaigns.map((c) => `<button class="card toolcard" data-cid="${esc(c.id)}"><b>${esc(c.name)}</b>
             <span class="muted small">${fmtTime(c.created_at)}${c.active ? '' : ' · закрыт'}</span>
-            <span class="small">Талонов: ${c.counts.total} · <span class="zt warn">средний ${c.counts.medium}</span> · <span class="zt bad">высокий ${c.counts.high}</span> · спирометрия отмечена: ${c.counts.marked}</span></button>`).join('')
+            <span class="small">Талонов: ${c.counts.total} · <span class="zt warn">средний ${c.counts.medium}</span> · <span class="zt bad">высокий ${c.counts.high}</span>${c.counts.na ? ` · без зоны (возраст) ${c.counts.na}` : ''} · спирометрия отмечена: ${c.counts.marked}</span></button>`).join('')
         : '<p class="muted">Осмотров пока нет.</p>';
       $('#clist').querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { TX.campaignId = b.dataset.cid; TX.go('campaign'); }));
     } catch (err) { $('#clist').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
@@ -105,10 +109,11 @@
         <button class="block ${c.active ? 'danger' : ''}" id="ctoggle">${c.active ? 'Закрыть приём талонов' : 'Открыть приём снова'}</button>
         ${c.active ? '' : '<div class="notice">Осмотр закрыт: новые талоны не выдаются.</div>'}</div>
       <div class="grid3 noprint"><div class="chip"><b>${k.total}</b><small>всего</small></div><div class="chip zc warn"><b>${k.medium}</b><small>средний</small></div><div class="chip zc bad"><b>${k.high}</b><small>высокий</small></div></div>
+      ${k.na ? `<div class="notice noprint">Талонов без зоны: <b>${k.na}</b>. Для этого возраста ${NA_TEXT} (она обучена на людях 40–79 лет). Они показаны в списке ниже; решение о спирометрии за медработником.</div>` : ''}
       <div class="card stack noprint"><h3>Направить на спирометрию</h3>
         <p class="muted small">Сначала высокий риск, потом средний. После спирометрии отметьте: <b>FEV1/FVC после бронхолитика &lt; 0,70</b>. Отметку ставит врач по протоколу; это метка для будущей проверки модели, а не диагноз в приложении.</p>
         <label class="checkline"><input type="checkbox" id="call" ${CV.all ? 'checked' : ''}> <span>Показать и низкий риск (${k.low})</span></label>
-        ${c.tickets.length ? `<table class="rtable"><thead><tr><th>Талон</th><th>Риск</th><th>&lt; 0,70</th></tr></thead><tbody>${c.tickets.map(row).join('')}</tbody></table>` : '<p class="muted">Пока нет талонов с жёлтой или красной зоной.</p>'}
+        ${c.tickets.length ? `<table class="rtable"><thead><tr><th>Талон</th><th>Риск</th><th>&lt; 0,70</th></tr></thead><tbody>${c.tickets.map(row).join('')}</tbody></table>` : '<p class="muted">Пока нет талонов с жёлтой или красной зоной или без зоны.</p>'}
         <p class="muted small">Отмечено: ${k.marked}, из них «да»: ${k.low_ratio_yes}.</p><div class="err" id="terr"></div></div>
       <button class="linkbtn backlink noprint" id="kback">← Все осмотры</button>`;
     $('#kback').onclick = () => TX.go('campaigns');

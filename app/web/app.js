@@ -158,6 +158,7 @@
     result() {
       const r = state.result;
       const m = state.model;
+      if (!r.applicable) return naResult(m);
       const pct = Math.round(r.probability * 100);
       const meta = {
         low: ['Низкий риск', 'По вашим ответам вероятность ограничения воздушного потока ниже, чем у большинства людей из групп риска.', 'Это не исключает болезнь. Если кашель, одышка или хрипы сохраняются или усиливаются, обратитесь к врачу.'],
@@ -178,7 +179,6 @@
           ? `<div class="notice ok">Запись кашля: найдено примерно ${c.n_coughs} ${plural(c.n_coughs, 'кашель', 'кашля', 'кашлей')}. Пока это не влияет на оценку: нам нужны данные пациентов со спирометрией, чтобы научиться ей доверять.</div>`
           : `<div class="notice">${esc(c.message)}</div>`
         : `<div class="notice">Запись кашля пропущена. Результат рассчитан только по анкете.</div>`;
-      const outOfRange = num('age') < 40 || num('age') > 79 ? `<div class="notice">Модель обучена на людях 40–79 лет. Для вашего возраста результат менее надёжен.</div>` : '';
       const deg = -90 + pos * 180;
       return `<div class="stack">
         ${state.screen && state.screen.ticket ? `<div class="card stack">${TX.ticketBox()}</div>` : ''}
@@ -186,7 +186,6 @@
           ${dial(deg)}
           <h1>${meta[0]}</h1><p>${meta[1]}</p>
         </div>
-        ${outOfRange}
         <div class="card what"><h3>Что делать</h3><p>${meta[2]}</p>
           <div class="notice bad"><b>Срочно к врачу или вызовите скорую</b>, если сильная одышка, трудно договорить фразу, губы или пальцы посинели, появилась спутанность сознания.</div></div>
         ${factors.length ? `<div class="card"><h3>Что повлияло на оценку</h3>${factors.map((f) => `<div class="factor"><span class="arrow ${f.contribution > 0 ? 'up' : 'down'}">${f.contribution > 0 ? ARROW_UP : ARROW_DOWN}</span><span class="tx">${esc(factorText(f))}<small>${f.contribution > 0 ? 'повышает риск' : 'снижает риск'}</small></span></div>`).join('')}</div>` : ''}
@@ -202,6 +201,21 @@
       </div>`;
     },
   };
+
+  // Возраст вне 40–79: модель на таких людях не обучалась, поэтому зону риска не показываем.
+  function naResult(m) {
+    const c = state.cough;
+    return `<div class="stack">
+        ${state.screen && state.screen.ticket ? `<div class="card stack">${TX.ticketBox()}</div>` : ''}
+        <div class="card stack"><h1>Модель не применима для этого возраста</h1>
+          <p>Оценка риска обучена на людях 40–79 лет (NHANES ${esc(m.trained_on.years)}). Для другого возраста она может ошибаться, поэтому зону риска мы не показываем.</p></div>
+        <div class="card what"><h3>Что делать</h3><p>Если есть кашель, мокрота, одышка или хрипы, особенно при курении или работе в пыли, расскажите об этом терапевту. Нужна ли спирометрия, решает врач.</p>
+          <div class="notice bad"><b>Срочно к врачу или вызовите скорую</b>, если сильная одышка, трудно договорить фразу, губы или пальцы посинели, появилась спутанность сознания.</div></div>
+        ${c && c.ok ? `<div class="notice ok">Запись кашля: найдено примерно ${c.n_coughs} ${plural(c.n_coughs, 'кашель', 'кашля', 'кашлей')}. Пока это не влияет на оценку.</div>` : ''}
+        ${state.screen ? '' : `<div class="card stack" id="savebox">${saveBox()}</div>`}
+        <button class="block" id="again">${state.screen ? 'Следующий человек' : 'Пройти заново'}</button>
+      </div>`;
+  }
 
   const ARROW_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
   const ARROW_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
@@ -515,7 +529,7 @@
       };
     }
     if (s === 'result') {
-      if (TX.user && !state.screen) TX.api('/api/me/check', { json: { zone: state.result.zone, probability: state.result.probability } }).then(() => TX.loadUser()).catch(() => {});
+      if (TX.user && !state.screen && state.result.zone) TX.api('/api/me/check', { json: { zone: state.result.zone, probability: state.result.probability } }).then(() => TX.loadUser()).catch(() => {});
       $('#again').onclick = () => {
         state.cough = null; state.result = null; state.saved = null;
         if (state.screen) { // общий телефон на осмотре: следующему человеку чистая анкета
