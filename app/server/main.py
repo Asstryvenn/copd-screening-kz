@@ -127,6 +127,8 @@ def submit(s: Submission):
             raise HTTPException(400, 'Слишком длинное значение в ответах')
     rid = 'T-' + secrets.token_hex(3).upper()
     risk = {k: s.risk.get(k) for k in ('probability', 'zone', 'features')}
+    if screening.applicability(answers):  # модель обучена на 40–79 годах: вне диапазона зону не храним
+        risk = {'probability': None, 'zone': None, 'features': None, 'reason': screening.applicability(answers)[0]}
     cough = None
     if s.cough:
         cough = {k: s.cough.get(k) for k in ('n_coughs', 'duration_s', 'quality', 'features')}

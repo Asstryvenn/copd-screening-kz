@@ -22,4 +22,16 @@ const out = {
   neverSmoker: R.toFeatures({ ...a, smoking: 'never' }).pack_years,
   zones: [0.01, 0.1, 0.5].map((p) => R.zone(model, p)),
 };
+// Модель обучена на 40–79 годах: вне диапазона зоны нет (то же проверяет test_screening.py на сервере)
+const gate = { 39: false, 40: true, 79: true, 80: false };
+out.ageGate = {};
+for (const [age, ok] of Object.entries(gate)) {
+  const r = R.assess(model, { ...a, age: String(age) });
+  out.ageGate[age] = r.zone;
+  if (r.applicable !== ok || (r.zone !== null) !== ok || (!ok && (r.probability !== null || r.reasons[0] !== 'age_out_of_range'))) {
+    console.error(`FAIL: возраст ${age}: ожидалось applicable=${ok}, получено ${JSON.stringify(r)}`);
+    process.exitCode = 1;
+  }
+}
+if (maxDiff > 1e-9) { console.error('FAIL: расхождение с Python ' + maxDiff); process.exitCode = 1; }
 console.log(JSON.stringify(out));

@@ -16,7 +16,7 @@ from app.tests.helpers import fake_coughs, wav_bytes
 client = TestClient(app)
 ROOT = Path(__file__).resolve().parents[2]
 
-LOW = {'age': '35', 'sex': 'f', 'heightCm': '165', 'weightKg': '60', 'smoking': 'never', 'cough': False, 'phlegm': False, 'wheeze': False, 'dyspnea': False, 'asthma': False, 'dust': '0', 'stove': False, 'bronchitis': False}
+LOW = {'age': '45', 'sex': 'f', 'heightCm': '165', 'weightKg': '60', 'smoking': 'never', 'cough': False, 'phlegm': False, 'wheeze': False, 'dyspnea': False, 'asthma': False, 'dust': '0', 'stove': False, 'bronchitis': False}
 HIGH = {'age': '68', 'sex': 'm', 'heightCm': '175', 'weightKg': '70', 'smoking': 'current', 'startAge': '16', 'cigsPerDay': '30', 'cough': True, 'phlegm': True, 'wheeze': True, 'dyspnea': True, 'asthma': False, 'dust': '30', 'stove': True, 'bronchitis': True}
 
 
@@ -158,3 +158,57 @@ def test_cough_analysis_requires_three_coughs():
     three = client.post('/api/cough/analyze', content=wav_bytes(fake_coughs([1.0, 3.0, 5.5]))).json()
     assert three['ok'] is True and three['enough_coughs'] is True and three['min_coughs'] == 3
     assert -80 < three['noise_dbfs'] < -30   # фон около 0,003 по амплитуде: примерно -50 дБ
+
+
+# ---------- модель обучена на 40–79 годах: вне диапазона зону не выдаём ----------
+def _browser_assess(a):
+    js = (
+        "const R=require(process.argv[1]);const m=require(process.argv[2]);"
+        "const a=JSON.parse(process.argv[3]);console.log(JSON.stringify(R.assess(m,a)));"
+    )
+    out = subprocess.run(['node', '-e', js, str(ROOT / 'app/web/risk.js'), str(ROOT / 'app/web/model.json'), json.dumps(a)], capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+@pytest.mark.parametrize('age,applicable', [('39', False), ('40', True), ('79', True), ('80', False), ('25', False), ('18', False), ('100', False)])
+def test_age_range_same_in_browser_and_server(age, applicable):
+    for base in (LOW, HIGH):
+        a = {**base, 'age': age}
+        if base is HIGH:
+            a['startAge'] = '16' if int(age) >= 16 else age
+        py, js = screening.assess(a), _browser_assess(a)
+        assert (py['zone'] is not None) is applicable
+        assert js['applicable'] is applicable
+        assert py['zone'] == js['zone']
+        if applicable:
+            assert py['zone'] in screening.ZONES and py['reason'] is None
+            assert py['probability'] == pytest.approx(js['probability'], abs=1e-12)
+        else:
+            assert py['probability'] is None and js['probability'] is None
+            assert py['reason'] == 'age_out_of_range' and js['reasons'] == ['age_out_of_range']
+
+
+def test_young_worker_gets_ticket_without_zone():
+    h = admin()
+    c = new_campaign(h)
+    r = submit(c['token'], {**HIGH, 'age': '25', 'startAge': '16'})
+    assert r.status_code == 200
+    j = r.json()
+    assert j['zone'] is None and j['probability'] is None and j['reason'] == 'age_out_of_range'
+    con = sqlite3.connect(Path(os.environ['TYNYS_DATA_DIR']) / 'accounts.sqlite3')
+    assert con.execute('SELECT zone, probability FROM tickets WHERE code = ? AND campaign_id = ?', (j['code'], c['id'])).fetchone() == (None, None)
+    high = submit(c['token'], HIGH).json()['code']
+    low = submit(c['token'], LOW).json()['code']
+    camp = client.get(f"/api/campaigns/{c['id']}", headers=h).json()
+    assert camp['counts'] == {**camp['counts'], 'total': 3, 'high': 1, 'low': 1, 'na': 1}
+    # медработник видит талон без зоны (решение за ним), после жёлтой и красной зон
+    assert [(t['code'], t['zone']) for t in camp['tickets']] == [(high, 'high'), (j['code'], None)]
+    assert [t['code'] for t in client.get(f"/api/campaigns/{c['id']}?all=1", headers=h).json()['tickets']] == [high, j['code'], low]
+
+
+def test_research_submit_drops_zone_outside_age_range():
+    payload = {'consent': True, 'answers': {**HIGH, 'age': '30'}, 'risk': {'probability': 0.3, 'zone': 'medium', 'features': {'age': 40}}, 'model_version': 'x'}
+    rid = client.post('/api/submit', json=payload).json()['id']
+    con = sqlite3.connect(Path(os.environ['TYNYS_DATA_DIR']) / 'submissions.sqlite3')
+    risk = json.loads(con.execute('SELECT risk_json FROM submissions WHERE id = ?', (rid,)).fetchone()[0])
+    assert risk['zone'] is None and risk['probability'] is None and risk['reason'] == 'age_out_of_range'

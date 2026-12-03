@@ -8,9 +8,24 @@
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const sigmoid = (z) => 1 / (1 + Math.exp(-z));
 
+  // Модель обучена только на людях 40–79 лет (NHANES). Вне этого диапазона зону риска не выдаём:
+  // подставлять 40 или 79 вместо настоящего возраста было бы нечестно.
+  // То же правило: PR #2 (applicability) и сервер app/server/screening.py (assess).
+  const AGE_MIN = 40;
+  const AGE_MAX = 79;
+
+  // Можно ли применять модель к этим ответам. Возвращает причины, по которым нельзя.
+  function applicability(a) {
+    const reasons = [];
+    const age = Number(a.age);
+    if (!Number.isFinite(age) || String(a.age ?? '').trim() === '') reasons.push('age_missing');
+    else if (age < AGE_MIN || age >= AGE_MAX + 1) reasons.push('age_out_of_range');
+    return { ok: reasons.length === 0, reasons };
+  }
+
   // Ответы анкеты -> числа, которые понимает модель
   function toFeatures(a) {
-    const age = clamp(Number(a.age), 40, 79);
+    const age = clamp(Number(a.age), AGE_MIN, AGE_MAX);
     const heightM = Number(a.heightCm) / 100;
     const bmi = clamp(Number(a.weightKg) / (heightM * heightM), 15, 50);
     const status = a.smoking; // 'current' | 'former' | 'never'
@@ -57,11 +72,14 @@
     return 'medium';
   }
 
+  // Итог. Если модель неприменима (возраст вне 40–79), вероятность и зона = null.
   function assess(model, answers) {
+    const app = applicability(answers);
+    if (!app.ok) return { applicable: false, reasons: app.reasons, features: null, probability: null, zone: null, contributions: [] };
     const feats = toFeatures(answers);
     const s = score(model, feats);
-    return { features: feats, probability: s.probability, zone: zone(model, s.probability), contributions: s.contributions };
+    return { applicable: true, reasons: [], features: feats, probability: s.probability, zone: zone(model, s.probability), contributions: s.contributions };
   }
 
-  return { toFeatures, score, zone, assess, clamp };
+  return { toFeatures, score, zone, assess, applicability, clamp, AGE_MIN, AGE_MAX };
 });
