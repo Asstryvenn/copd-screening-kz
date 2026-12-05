@@ -5,7 +5,8 @@
 - работник открывает ссылку без регистрации, проходит анкету и запись кашля, даёт согласие
   и получает талон вида TYN-482. Ни ФИО, ни телефона в базе нет;
 - риск пересчитывается на сервере по той же модели (model.json), что и в браузере, поэтому зону нельзя подменить;
-- медработник видит коды жёлтой и красной зон для направления на спирометрию и отмечает результат
+- модель обучена на 40–79 годах: вне диапазона зона не выдаётся (zone = NULL, reason = age_out_of_range);
+- медработник видит коды жёлтой и красной зон (и талоны без зоны) для направления на спирометрию и отмечает результат
   «FEV1/FVC после бронхолитика < 0,70: да или нет». Это метки для будущего обучения на своих данных.
 
 Это оценка риска и сортировка, а не диагноз. Пороги зон берутся из model.json и должны быть согласованы с врачом.
@@ -31,6 +32,8 @@ MIN_COUGHS = 3
 MAX_TICKETS = 5000          # на один осмотр
 SUBMITS_PER_MINUTE = 60     # на одну ссылку, от случайных повторов и перебора
 ZONES = ('low', 'medium', 'high')
+# Модель обучена на людях 40–79 лет. Вне диапазона зону не выдаём (как applicability в app/web/risk.js).
+AGE_MIN, AGE_MAX = 40, 79
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -78,6 +81,8 @@ def validate_answers(a: dict) -> str:
     age, h, w = _num(a, 'age'), _num(a, 'heightCm'), _num(a, 'weightKg')
     if not 18 <= age <= 100:
         return 'Возраст от 18 до 100 лет'
+    if age != int(age):
+        return 'Возраст нужно указать целым числом полных лет'
     if a.get('sex') not in ('m', 'f'):
         return 'Укажите пол'
     if not 120 <= h <= 220:
@@ -103,8 +108,23 @@ def validate_answers(a: dict) -> str:
     return ''
 
 
+def applicability(a: dict) -> list[str]:
+    """Причины, по которым модель неприменима. Пустой список: применима."""
+    age = _num(a, 'age')
+    if math.isnan(age):
+        return ['age_missing']
+    if age != int(age):  # возраст в полных годах: 79,5 не округляем ни вверх, ни вниз
+        return ['age_not_integer']
+    if age < AGE_MIN or age > AGE_MAX:
+        return ['age_out_of_range']
+    return []
+
+
 def assess(a: dict) -> dict:
     clamp = lambda x, lo, hi: min(hi, max(lo, x))  # noqa: E731
+    reasons = applicability(a)
+    if reasons:
+        return {'probability': None, 'zone': None, 'reason': reasons[0], 'model_version': model().get('version', '')}
     age = _num(a, 'age')
     hm = _num(a, 'heightCm') / 100
     sm = a.get('smoking')
@@ -114,7 +134,7 @@ def assess(a: dict) -> dict:
     elif sm == 'former':
         packs = (_num(a, 'quitAge') - _num(a, 'startAge')) * _num(a, 'cigsPerDay') / 20
     feats = {
-        'age': clamp(age, 40, 79),
+        'age': clamp(age, AGE_MIN, AGE_MAX),
         'male': 1 if a.get('sex') == 'm' else 0,
         'smoke_current': 1 if sm == 'current' else 0,
         'smoke_former': 1 if sm == 'former' else 0,
@@ -133,7 +153,7 @@ def assess(a: dict) -> dict:
     p = 1 / (1 + math.exp(-zz))
     t = m['thresholds']
     zone = 'low' if p < t['low_max'] else 'high' if p >= t['high_min'] else 'medium'
-    return {'probability': p, 'zone': zone, 'model_version': m.get('version', '')}
+    return {'probability': p, 'zone': zone, 'reason': None, 'model_version': m.get('version', '')}
 
 
 # ---------- публичная часть: работник по ссылке ----------
@@ -226,7 +246,7 @@ def screen_submit(token: str, s: ScreenSubmit):
             )
     finally:
         con.close()
-    return {'code': code, 'zone': risk['zone'], 'probability': risk['probability'], 'campaign': c['name']}
+    return {'code': code, 'zone': risk['zone'], 'probability': risk['probability'], 'reason': risk['reason'], 'campaign': c['name']}
 
 
 # ---------- кабинет медработника ----------
@@ -251,9 +271,10 @@ def _own(con, cid: str, user: dict):
 
 
 def _counts(con, cid: str) -> dict:
-    out = {'total': 0, 'low': 0, 'medium': 0, 'high': 0, 'marked': 0, 'low_ratio_yes': 0}
+    # na: модель не применима (возраст вне 40–79), зона не выдана
+    out = {'total': 0, 'low': 0, 'medium': 0, 'high': 0, 'na': 0, 'marked': 0, 'low_ratio_yes': 0}
     for z, n in con.execute('SELECT zone, COUNT(*) FROM tickets WHERE campaign_id = ? GROUP BY zone', (cid,)):
-        out[z] = n
+        out[z if z in ZONES else 'na'] += n
         out['total'] += n
     r = con.execute('SELECT COUNT(spiro_low_ratio), COALESCE(SUM(spiro_low_ratio), 0) FROM tickets WHERE campaign_id = ?', (cid,)).fetchone()
     out['marked'], out['low_ratio_yes'] = r[0], r[1]
@@ -295,14 +316,15 @@ def campaign_list(user: dict = Depends(require_doctor)):
 
 @router.get('/campaigns/{cid}')
 def campaign_get(cid: str, all: bool = False, user: dict = Depends(require_doctor)):  # noqa: A002
-    """По умолчанию только жёлтая и красная зоны: им нужна спирометрия. all=1: все талоны."""
+    """По умолчанию жёлтая и красная зоны (им нужна спирометрия) и талоны без зоны
+    (модель не применима для возраста, решает медработник). all=1: все талоны."""
     con = sdb()
     try:
         c = _own(con, cid, user)
         zones = ZONES if all else ('medium', 'high')
         rows = con.execute(
-            f'SELECT code, zone, created_at, spiro_low_ratio, cough_json FROM tickets WHERE campaign_id = ? AND zone IN ({",".join("?" * len(zones))}) '
-            "ORDER BY CASE zone WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, created_at",
+            f'SELECT code, zone, created_at, spiro_low_ratio, cough_json FROM tickets WHERE campaign_id = ? AND (zone IN ({",".join("?" * len(zones))}) OR zone IS NULL) '
+            "ORDER BY CASE WHEN zone = 'high' THEN 0 WHEN zone = 'medium' THEN 1 WHEN zone IS NULL THEN 2 ELSE 3 END, created_at",
             (cid, *zones),
         ).fetchall()
         out = _campaign_out(con, c)
