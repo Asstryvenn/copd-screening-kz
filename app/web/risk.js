@@ -10,7 +10,7 @@
 
   // Модель обучена только на людях 40–79 лет (NHANES). Вне этого диапазона зону риска не выдаём:
   // подставлять 40 или 79 вместо настоящего возраста было бы нечестно.
-  // То же правило: PR #2 (applicability) и сервер app/server/screening.py (assess).
+  // То же правило на сервере: app/server/screening.py (applicability, assess).
   const AGE_MIN = 40;
   const AGE_MAX = 79;
 
