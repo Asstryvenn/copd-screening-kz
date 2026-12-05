@@ -123,12 +123,44 @@ def test_rehab_program_and_log():
     assert {(x['item_id'], x['value']) for x in log} == {(item, None), ('feeling', 2)}
 
 
+CHECK_HIGH = {'age': '68', 'sex': 'm', 'heightCm': '175', 'weightKg': '70', 'smoking': 'current', 'startAge': '16', 'cigsPerDay': '30', 'cough': True, 'phlegm': True, 'wheeze': True, 'dyspnea': True, 'asthma': False, 'dust': '30', 'stove': True, 'bronchitis': True}
+
+
+def _last_check(h):
+    return client.get('/api/me', headers=h).json()['last_check']
+
+
+def test_me_check_ignores_browser_zone_and_age_gate_cannot_be_bypassed():
+    _, r = new_user()
+    h = auth(r.json()['token'])
+    forged = {'zone': 'low', 'probability': 0.01}
+    # зону считает сервер: присланная «low» для высокого риска игнорируется
+    j = client.post('/api/me/check', json={**forged, 'answers': CHECK_HIGH}, headers=h).json()
+    assert j['stored'] is True and j['zone'] == 'high' and _last_check(h)['zone'] == 'high'
+    # без ответов (или с пустыми) только зона не принимается
+    assert client.post('/api/me/check', json={'zone': 'high', 'probability': 0.9}, headers=h).status_code == 400
+    assert client.post('/api/me/check', json={**forged, 'answers': {}}, headers=h).status_code == 400
+    # возраст вне 40–79 прямым запросом: ничего не сохраняется, прежняя оценка не меняется
+    for age in ('39', '80', '18', '100'):
+        j = client.post('/api/me/check', json={'zone': 'high', 'probability': 0.9, 'answers': {**CHECK_HIGH, 'age': age, 'startAge': '16'}}, headers=h).json()
+        assert j == {'ok': True, 'stored': False, 'reason': 'age_out_of_range'}
+        assert _last_check(h)['zone'] == 'high' and _last_check(h)['probability'] != 0.9
+    # дробный, пустой и нечисловой возраст: ошибка, не сохраняется
+    for age in ('79.5', '40.5', '', 'abc'):
+        assert client.post('/api/me/check', json={'answers': {**CHECK_HIGH, 'age': age}}, headers=h).status_code == 400
+    # у нового пользователя вне диапазона last_check остаётся пустым
+    _, r2 = new_user()
+    h2 = auth(r2.json()['token'])
+    client.post('/api/me/check', json={'answers': {**CHECK_HIGH, 'age': '30', 'startAge': '16'}}, headers=h2)
+    assert _last_check(h2) is None
+
+
 def test_save_last_check_and_delete_account_removes_everything():
     email, r = new_user()
     tok = r.json()['token']
     h = auth(tok)
-    assert client.post('/api/me/check', json={'zone': 'high', 'probability': 0.4}, headers=h).status_code == 200
-    assert client.post('/api/me/check', json={'zone': 'bogus', 'probability': 0.4}, headers=h).status_code == 400
+    assert client.post('/api/me/check', json={'answers': CHECK_HIGH}, headers=h).status_code == 200
+    assert client.post('/api/me/check', json={'zone': 'bogus', 'probability': 0.4}, headers=h).status_code == 400  # без ответов зону не принимаем
     assert client.get('/api/me', headers=h).json()['last_check']['zone'] == 'high'
     nid = client.post('/api/night/start', headers=h).json()['night_id']
     client.post(f'/api/night/{nid}/finish', headers=h)
@@ -184,7 +216,7 @@ def test_chat_disabled_without_key_and_works_with_mock(monkeypatch):
     assert client.post('/api/chat', json={'messages': [{'role': 'assistant', 'content': 'привет'}]}, headers=h).status_code == 400
     # с разрешением контекст попадает, но email нет
     client.put('/api/me/prefs', json={'ai_context': True}, headers=h)
-    client.post('/api/me/check', json={'zone': 'high', 'probability': 0.4}, headers=h)
+    client.post('/api/me/check', json={'answers': CHECK_HIGH}, headers=h)
     client.post('/api/chat', json=body, headers=h)
     assert 'high' in seen['m'][0]['content'] and '@' not in seen['m'][0]['content']
 

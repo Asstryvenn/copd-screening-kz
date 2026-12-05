@@ -81,6 +81,8 @@ def validate_answers(a: dict) -> str:
     age, h, w = _num(a, 'age'), _num(a, 'heightCm'), _num(a, 'weightKg')
     if not 18 <= age <= 100:
         return 'Возраст от 18 до 100 лет'
+    if age != int(age):
+        return 'Возраст нужно указать целым числом полных лет'
     if a.get('sex') not in ('m', 'f'):
         return 'Укажите пол'
     if not 120 <= h <= 220:
@@ -111,7 +113,9 @@ def applicability(a: dict) -> list[str]:
     age = _num(a, 'age')
     if math.isnan(age):
         return ['age_missing']
-    if age < AGE_MIN or age >= AGE_MAX + 1:
+    if age != int(age):  # возраст в полных годах: 79,5 не округляем ни вверх, ни вниз
+        return ['age_not_integer']
+    if age < AGE_MIN or age > AGE_MAX:
         return ['age_out_of_range']
     return []
 

@@ -19,7 +19,8 @@
     const reasons = [];
     const age = Number(a.age);
     if (!Number.isFinite(age) || String(a.age ?? '').trim() === '') reasons.push('age_missing');
-    else if (age < AGE_MIN || age >= AGE_MAX + 1) reasons.push('age_out_of_range');
+    else if (!Number.isInteger(age)) reasons.push('age_not_integer'); // возраст в полных годах: 79,5 не округляем
+    else if (age < AGE_MIN || age > AGE_MAX) reasons.push('age_out_of_range');
     return { ok: reasons.length === 0, reasons };
   }
 

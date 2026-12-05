@@ -92,7 +92,7 @@
     about() {
       const a = state.answers;
       return `<div class="stack"><h2>О вас</h2>
-        ${numField('age', 'Возраст, полных лет', 'Модель рассчитана на возраст от 40 до 79 лет', 'min="18" max="100"')}
+        ${numField('age', 'Возраст, полных лет', 'Модель рассчитана на возраст от 40 до 79 лет', 'min="18" max="100" step="1"')}
         <div class="q"><div class="qt">Пол</div><div class="choices">
           <label class="choice ${a.sex === 'm' ? 'sel' : ''}"><input type="radio" name="sex" value="m" ${a.sex === 'm' ? 'checked' : ''}> Мужской</label>
           <label class="choice ${a.sex === 'f' ? 'sel' : ''}"><input type="radio" name="sex" value="f" ${a.sex === 'f' ? 'checked' : ''}> Женский</label></div></div>
@@ -273,6 +273,7 @@
     if (step === 'about') {
       const age = num('age'), h = num('heightCm'), w = num('weightKg');
       if (!(age >= 18 && age <= 100)) return 'Введите возраст от 18 до 100 лет';
+      if (!Number.isInteger(age)) return 'Возраст нужно указать целым числом полных лет';
       if (!a.sex) return 'Выберите пол';
       if (!(h >= 120 && h <= 220)) return 'Введите рост в сантиметрах (120–220)';
       if (!(w >= 30 && w <= 250)) return 'Введите вес в килограммах (30–250)';
@@ -529,7 +530,7 @@
       };
     }
     if (s === 'result') {
-      if (TX.user && !state.screen && state.result.zone) TX.api('/api/me/check', { json: { zone: state.result.zone, probability: state.result.probability } }).then(() => TX.loadUser()).catch(() => {});
+      if (TX.user && !state.screen && state.result.zone) TX.api('/api/me/check', { json: { answers: state.answers } }).then(() => TX.loadUser()).catch(() => {});
       $('#again').onclick = () => {
         state.cough = null; state.result = null; state.saved = null;
         if (state.screen) { // общий телефон на осмотре: следующему человеку чистая анкета

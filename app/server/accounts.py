@@ -15,7 +15,7 @@ import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -436,19 +436,29 @@ def google_login(g: GoogleIn):
 
 
 class CheckResult(BaseModel):
-    zone: str
-    probability: float = Field(ge=0, le=1)
+    answers: Optional[Dict[str, Any]] = None  # ответы анкеты: зону сервер считает сам, они не сохраняются
+    zone: Optional[str] = None  # устарело: присланные браузером зона и вероятность игнорируются
+    probability: Optional[float] = None
 
 
 @router.post('/me/check')
 def save_check(r: CheckResult, user: dict = Depends(current_user)):
-    if r.zone not in ('low', 'medium', 'high'):
-        raise HTTPException(400, 'Неизвестная зона')
+    """Сохраняет последнюю оценку. Зону и вероятность считает сервер по ответам (та же модель, что в браузере),
+    поэтому прямым запросом нельзя сохранить чужую зону или зону для возраста вне 40–79 лет."""
+    from . import screening  # здесь, а не наверху: screening сам импортирует accounts
+    if not r.answers or len(r.answers) > 40:
+        raise HTTPException(400, 'Нужны ответы анкеты: зону риска сервер считает сам')
+    err = screening.validate_answers(r.answers)
+    if err:
+        raise HTTPException(400, err)
+    res = screening.assess(r.answers)
+    if res['zone'] is None:  # модель неприменима: ничего не сохраняем, прежняя оценка остаётся как была
+        return {'ok': True, 'stored': False, 'reason': res['reason']}
     con = db()
     with con:
-        con.execute('UPDATE users SET last_check_json = ? WHERE id = ?', (json.dumps({'zone': r.zone, 'probability': round(r.probability, 4), 'at': int(time.time())}), user['id']))
+        con.execute('UPDATE users SET last_check_json = ? WHERE id = ?', (json.dumps({'zone': res['zone'], 'probability': round(res['probability'], 4), 'at': int(time.time())}), user['id']))
     con.close()
-    return {'ok': True}
+    return {'ok': True, 'stored': True, 'zone': res['zone']}
 
 
 @router.delete('/me')

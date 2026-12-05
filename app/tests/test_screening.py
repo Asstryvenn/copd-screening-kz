@@ -170,12 +170,15 @@ def _browser_assess(a):
     return json.loads(out)
 
 
-@pytest.mark.parametrize('age,applicable', [('39', False), ('40', True), ('79', True), ('80', False), ('25', False), ('18', False), ('100', False)])
-def test_age_range_same_in_browser_and_server(age, applicable):
+@pytest.mark.parametrize('age,applicable,reason', [
+    ('39', False, 'age_out_of_range'), ('40', True, None), ('40.5', False, 'age_not_integer'), ('79', True, None), ('79.5', False, 'age_not_integer'),
+    ('80', False, 'age_out_of_range'), ('25', False, 'age_out_of_range'), ('18', False, 'age_out_of_range'), ('100', False, 'age_out_of_range'),
+    ('', False, 'age_missing'), ('abc', False, 'age_missing')])
+def test_age_range_same_in_browser_and_server(age, applicable, reason):
     for base in (LOW, HIGH):
         a = {**base, 'age': age}
         if base is HIGH:
-            a['startAge'] = '16' if int(age) >= 16 else age
+            a['startAge'] = '16'
         py, js = screening.assess(a), _browser_assess(a)
         assert (py['zone'] is not None) is applicable
         assert js['applicable'] is applicable
@@ -185,7 +188,15 @@ def test_age_range_same_in_browser_and_server(age, applicable):
             assert py['probability'] == pytest.approx(js['probability'], abs=1e-12)
         else:
             assert py['probability'] is None and js['probability'] is None
-            assert py['reason'] == 'age_out_of_range' and js['reasons'] == ['age_out_of_range']
+            assert py['reason'] == reason and js['reasons'] == [reason]
+
+
+def test_fractional_age_rejected_by_qr_and_validation():
+    h = admin()
+    c = new_campaign(h)
+    for age in ('79.5', '40.5', '39.9'):
+        assert submit(c['token'], {**HIGH, 'age': age}).status_code == 400
+    assert screening.validate_answers({**HIGH, 'age': '79.5'}) == 'Возраст нужно указать целым числом полных лет'
 
 
 def test_young_worker_gets_ticket_without_zone():
